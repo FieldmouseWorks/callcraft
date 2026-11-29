@@ -20,7 +20,7 @@ permissions:
 jobs:
   codeql:
     if: github.event.action != 'edited' || github.event.changes.base
-    uses: FieldmouseWorks/burrow/.github/workflows/codeql.yml@fcce5697ca5c37efb3b813cf7c5755a6dd5dd81e # main
+    uses: FieldmouseWorks/burrow/.github/workflows/codeql.yml@955f7950e872cb59a485c2173e97c4c72ef336ff # main
     permissions:
       contents: read
       actions: read
