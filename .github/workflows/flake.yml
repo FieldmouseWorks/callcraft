@@ -1,16 +1,12 @@
 # The gate is the flake: CI only runs `nix flake check`, through burrow's
 # shared workflow. Jobs the flake can't hold (browsers, VMs) go alongside.
-#
-# The repository lands through its merge train, which runs this on each
-# candidate it would land (a push to a conary/train/ branch: main with the PRs
-# in it on top), so the gate attests the tree that lands, not a PR's test merge.
 name: flake
 on:
   # A PR retargeted onto another branch runs from flake-retarget.yml; a repo's
   # inputs to the shared workflow go in both.
   pull_request:
   push:
-    branches: [main, "conary/train/**"]
+    branches: [main]
 # A PR's new run (a push, or a retarget from flake-retarget.yml, which has this
 # name) cancels its last one the moment it's made, every job of it, so a
 # superseded head's legs never hold a runner its new head waits for. The shared
@@ -22,20 +18,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    uses: FieldmouseWorks/burrow/.github/workflows/flake-check.yml@fcce5697ca5c37efb3b813cf7c5755a6dd5dd81e # main
+    uses: FieldmouseWorks/burrow/.github/workflows/flake-check.yml@678b62e308335599eb317d41f74309da6e28e1dc # main
     # What the shared workflow needs to attest its result.
     permissions:
       contents: read
       actions: read
       id-token: write
       attestations: write
-    with:
-      # The train gates what lands (its candidates, above); a PR into main
-      # checks only its commits and runs its negative.
-      pr-gate: false
-      # Names this gate in what it attests, so main's push of a tree a
-      # candidate already passed asks remi's lookup and, on a hit, builds
-      # nothing (burrow's crates/burrow-flake-check/README.md, "Reusing an
-      # attested pass"). The URL is the public one: GitHub hosts the runners.
-      gate-reuse: true
-      gate-reuse-lookup: https://remi.fieldmouseworks.com/conary/gate-reuse
