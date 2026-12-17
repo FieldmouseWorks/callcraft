@@ -1,14 +1,19 @@
 name: ci
 
 on:
-  push:
+  # A PR's head runs once, as the PR; a push runs only on main, which also
+  # seeds the caches every PR restores (a PR saves none of its own).
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+# A PR's new push cancels its last run, whose head the PR no longer has; each
+# push to main is a run of its own that nothing cancels.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ${{ format('{0} {1}', github.workflow, github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id)) }}
   cancel-in-progress: true
 
 jobs:
@@ -23,8 +28,13 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
           toolchain: stable
+      # Prebuilt release binaries, checksums verified, rather than a build from
+      # source on every run. The action's pin picks their versions, and
+      # Renovate moves it; the advisory database is fetched fresh either way.
       - name: Install supply-chain tools
-        run: cargo install cargo-audit cargo-deny --locked
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        with:
+          tool: cargo-audit,cargo-deny
       - name: Audit advisories
         run: cargo audit
       - name: Deny policy
@@ -39,6 +49,12 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
           toolchain: stable
+      # The dependencies' builds, debug and release, from main's last run.
+      # Only main saves, so a PR can't fill what the release build links.
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test
         run: cargo test --workspace --exclude callcraft-app
       - name: Build desktop shell (release)

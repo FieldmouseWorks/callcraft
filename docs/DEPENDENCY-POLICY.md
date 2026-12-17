@@ -20,7 +20,8 @@ Latest stable, always. This is not a preference; it is the rule for this project
 
 ## CI gates
 
-Every PR runs:
+Every PR is held to these before it lands, the flake on the merge train's
+candidate (main with the PR on top) and the rest on the PR itself:
 
 - `nix flake check`: rustfmt, clippy on every target of the whole workspace
   with warnings as errors, the workspace's tests, and a secrets scan

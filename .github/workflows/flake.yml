@@ -29,3 +29,13 @@ jobs:
       actions: read
       id-token: write
       attestations: write
+    with:
+      # The train gates what lands (its candidates, above); a PR into main
+      # checks only its commits and runs its negative.
+      pr-gate: false
+      # Names this gate in what it attests, so main's push of a tree a
+      # candidate already passed asks remi's lookup and, on a hit, builds
+      # nothing (burrow's crates/burrow-flake-check/README.md, "Reusing an
+      # attested pass"). The URL is the public one: GitHub hosts the runners.
+      gate-reuse: true
+      gate-reuse-lookup: https://remi.fieldmouseworks.com/conary/gate-reuse
