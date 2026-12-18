@@ -1,0 +1,73 @@
+{
+  "conary": "note v1",
+  "change": "4f8mn1m6mk1cvc9g7f7ncwyv8w",
+  "repo": {
+    "owner": "FieldmouseWorks",
+    "name": "callcraft"
+  },
+  "pr": 60,
+  "url": "https://github.com/FieldmouseWorks/callcraft/pull/60",
+  "summary": "docs: align agents doc with native ci and bump house pin",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "2745d4e713a8f58f3959bebae8e61147fb36436b6da947a5d7faff8a60a727f3",
+    "before": "7251c1a648108fe87057f5e95011a22f55532836",
+    "after": "4a12924ba987d9ea625ce0a7407aab884260d90d",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797637009000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "linux",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011731/job/155537156652"
+    },
+    {
+      "kind": "ci",
+      "check": "windows",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011731/job/155537156218"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011838/job/155537156107"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#60)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011838"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#60)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011838"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#60)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011838"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#60)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50411011838"
+    }
+  ]
+}
