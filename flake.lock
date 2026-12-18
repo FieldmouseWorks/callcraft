@@ -2,26 +2,56 @@
   "nodes": {
     "burrow": {
       "inputs": {
+        "conary": "conary",
         "crane": "crane",
-        "microvm": "microvm",
         "nixpkgs": "nixpkgs",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1795397768,
-        "narHash": "sha256-55CA6uu2En/UFe2CMwTEwLmH9NAbMt3vufyALW+CIoA=",
-        "ref": "main",
-        "rev": "fcce5697ca5c37efb3b813cf7c5755a6dd5dd81e",
-        "revCount": 863,
+        "lastModified": 1797564066,
+        "narHash": "sha256-F47ZM45Qr0uMqXgEcsJqKrBYLmxzh1g9aOdjsxZrbPA=",
+        "ref": "refs/heads/main",
+        "rev": "0f0a7ce1787791ea4369fa98ef616e6b24c4b623",
+        "shallow": true,
         "type": "git",
         "url": "https://github.com/FieldmouseWorks/burrow"
       },
       "original": {
-        "ref": "main",
-        "rev": "fcce5697ca5c37efb3b813cf7c5755a6dd5dd81e",
+        "shallow": true,
         "type": "git",
         "url": "https://github.com/FieldmouseWorks/burrow"
+      }
+    },
+    "conary": {
+      "inputs": {
+        "crane": [
+          "burrow",
+          "crane"
+        ],
+        "nixpkgs": [
+          "burrow",
+          "nixpkgs"
+        ],
+        "rust-overlay": [
+          "burrow",
+          "rust-overlay"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797539255,
+        "narHash": "sha256-bRpmvhdIYxnobu/opy8/msvvgdHn3FB0pi2js5fbIEI=",
+        "ref": "main",
+        "rev": "f9919c4841a4c9a407a5f1551c81912b0d24a189",
+        "revCount": 571,
+        "type": "git",
+        "url": "https://github.com/FieldmouseWorks/Conary"
+      },
+      "original": {
+        "ref": "main",
+        "rev": "f9919c4841a4c9a407a5f1551c81912b0d24a189",
+        "type": "git",
+        "url": "https://github.com/FieldmouseWorks/Conary"
       }
     },
     "crane": {
@@ -40,35 +70,12 @@
         "url": "https://github.com/ipetkov/crane"
       }
     },
-    "microvm": {
-      "inputs": {
-        "nixpkgs": [
-          "burrow",
-          "nixpkgs"
-        ],
-        "spectrum": "spectrum"
-      },
-      "locked": {
-        "lastModified": 1795298370,
-        "narHash": "sha256-mruPu1cqOVBxPiRwrh6r1tnX1OAzMggy+rDk6YuqhK8=",
-        "ref": "refs/heads/main",
-        "rev": "430a46d03ef15f1b8b715fafa85f21847960b783",
-        "shallow": true,
-        "type": "git",
-        "url": "https://github.com/microvm-nix/microvm.nix"
-      },
-      "original": {
-        "shallow": true,
-        "type": "git",
-        "url": "https://github.com/microvm-nix/microvm.nix"
-      }
-    },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795258312,
-        "narHash": "sha256-IEuDsf80ubivfpidbRsIm30HVo7PZIdZt1stRsbaY4Y=",
+        "lastModified": 1795502373,
+        "narHash": "sha256-CiSQ3/bsP5gXG2SQzOgwhqwl9MkBRhQQqJd3YmpaYL4=",
         "ref": "nixos-26.05",
-        "rev": "94c3211b0ee8ba969a3f12eb4aff8ba0f72971dd",
+        "rev": "5b31ff946309736077f0c4ee23bb85d0a0a1c181",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/NixOS/nixpkgs"
@@ -82,10 +89,10 @@
     },
     "nixpkgs-unstable": {
       "locked": {
-        "lastModified": 1795234589,
-        "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",
+        "lastModified": 1795546490,
+        "narHash": "sha256-fD1nLSQM8tFob51/thCOr49JIAIjoqybAY27/+hwZQI=",
         "ref": "nixos-unstable",
-        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "rev": "58d0d3e9d527ca7263be6a45d1f86eacdc700dab",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/NixOS/nixpkgs"
@@ -110,10 +117,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1795340093,
-        "narHash": "sha256-fosvQ7eeQMrh6RvUXotBc6d92dHskAI6tu1EERJQ2LY=",
+        "lastModified": 1796826847,
+        "narHash": "sha256-YDaJSc5ZB3oIet8ib5qS0VUgVzPXY9R96CQ+pA+VtP0=",
         "ref": "refs/heads/master",
-        "rev": "5aa410a1df0e4e9c25f3818320651c2bddf66aff",
+        "rev": "0e754f122e4ba67a11066ca5e6c469e421a083cc",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/oxalica/rust-overlay"
@@ -122,22 +129,6 @@
         "shallow": true,
         "type": "git",
         "url": "https://github.com/oxalica/rust-overlay"
-      }
-    },
-    "spectrum": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1786032750,
-        "narHash": "sha256-+Ba/kIn5BjvV7PN8bWOo7RoqgTY/Yv2M7qeMf3wS2Ag=",
-        "ref": "refs/heads/main",
-        "rev": "77d2389874bb092b8dbf05ecc5b1030372e80e98",
-        "revCount": 1417,
-        "type": "git",
-        "url": "https://spectrum-os.org/git/spectrum"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://spectrum-os.org/git/spectrum"
       }
     }
   },

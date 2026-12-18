@@ -1,11 +1,9 @@
 {
   description = "Callcraft: open scenario format and reference simulator for 911 dispatcher training";
 
-  # Pinned to a commit of burrow's main, so Renovate moves it with the pins
-  # in .github/workflows, in one PR (burrow's
-  # modules/updates/renovate-policy.nix says when); `nix flake update`
-  # leaves it where it is.
-  inputs.burrow.url = "git+https://github.com/FieldmouseWorks/burrow?ref=main&rev=fcce5697ca5c37efb3b813cf7c5755a6dd5dd81e";
+  # Tracks burrow's main; `flake.lock` pins the commit (`nix flake update
+  # burrow`).
+  inputs.burrow.url = "git+https://github.com/FieldmouseWorks/burrow?shallow=1";
 
   # `nix develop` for the toolchains, `nix flake check` for the gate (see
   # burrow's lib/project.nix). The Tauri shell (crates/callcraft-app) links
