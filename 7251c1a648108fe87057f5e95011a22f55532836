@@ -1,0 +1,73 @@
+{
+  "conary": "note v1",
+  "change": "5a2yabb2qpgm7yr27w1dq3cddr",
+  "repo": {
+    "owner": "FieldmouseWorks",
+    "name": "callcraft"
+  },
+  "pr": 59,
+  "url": "https://github.com/FieldmouseWorks/callcraft/pull/59",
+  "summary": "ci: replace Nix and burrow flake-check workflows with native CI",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "8fe13e1a6da683e190135371201533328483f4dba4b59720ba447578b4a41a3e",
+    "before": "4e64339dad3cfb788c704ab8d7b7832295f075a9",
+    "after": "7251c1a648108fe87057f5e95011a22f55532836",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797627882000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "windows",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894549/job/155450760730"
+    },
+    {
+      "kind": "ci",
+      "check": "linux",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894549/job/155450760399"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894388/job/155450759420"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#59)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894388"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#59)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894388"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#59)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894388"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#59)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/50385894388"
+    }
+  ]
+}
