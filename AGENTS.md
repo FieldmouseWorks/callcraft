@@ -48,13 +48,12 @@ providers and voice in [docs/PROVIDERS.md](docs/PROVIDERS.md),
 
 ## Build and check
 
-- `nix develop` gives the toolchain `rust-toolchain.toml` pins, with the GTK
-  and WebKitGTK libraries the desktop shell links on Linux.
-- `nix flake check` is the gate CI runs: rustfmt, clippy on every target of
-  the whole workspace with warnings as errors, the workspace's tests, and a
-  secrets scan.
-- `ci.yml` adds what the flake can't hold: `cargo audit` and `cargo deny
-  check` (they fetch advisories), and the Windows build of the desktop shell.
+- Install the toolchain `rust-toolchain.toml` pins (plus the GTK and
+  WebKitGTK development packages the desktop shell links on Linux).
+- CI (`.github/workflows/ci.yml`) runs `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace`, a secrets scan, `cargo audit`, `cargo deny check`,
+  and the Windows build of the desktop shell.
 
 ## Project rules
 
