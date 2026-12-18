@@ -23,17 +23,10 @@ concurrency:
 jobs:
   check:
     if: github.event.changes.base
-    uses: FieldmouseWorks/burrow/.github/workflows/flake-check.yml@fcce5697ca5c37efb3b813cf7c5755a6dd5dd81e # main
+    uses: FieldmouseWorks/burrow/.github/workflows/flake-check.yml@678b62e308335599eb317d41f74309da6e28e1dc # main
     # What the shared workflow needs to attest its result.
     permissions:
       contents: read
       actions: read
       id-token: write
       attestations: write
-    with:
-      # flake.yml's gate exactly: a PR moved onto main checks only its
-      # commits, as one opened there does, and one moved onto another branch
-      # gets the whole gate, whose pass a push can reuse too.
-      pr-gate: false
-      gate-reuse: true
-      gate-reuse-lookup: https://remi.fieldmouseworks.com/conary/gate-reuse
