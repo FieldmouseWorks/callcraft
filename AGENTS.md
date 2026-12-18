@@ -5,7 +5,7 @@ and its reference implementation: a validator, a deterministic text and voice
 runner, a checklist scorer, a loopback server with a web UI, and a Tauri
 desktop shell. [README.md](README.md) says what it does and how to run it.
 
-<!-- house:rules v1 begin. Copied from FieldmouseWorks/burrow house/rules.md, verbatim. Change it there, not here: burrow's house sync rewrites everything between these markers. -->
+<!-- house:rules v1 begin. Copied from FieldmouseWorks/burrow house/rules.md, verbatim. Change it there, not here. -->
 ## House rules
 
 Repo-specific sections add to these and win where they are more specific.
@@ -17,11 +17,7 @@ Repo-specific sections add to these and win where they are more specific.
 - Keep going on authorized work without re-asking for what was already asked.
 - Never commit secrets, tokens, personal data, or anything listed under this file's `Private` section.
 - Use `Closes #N` only when an issue is fully done; otherwise `Refs #N`.
-
-Preferences enforced by CI's house check (if a PR needs an exception, CI will ask for the matching `Why ...:` line in the PR body):
-- Rust by default for durable tools, scripts, and services unless the platform picks the language.
-- Event-driven over timers/cron; keep code files modular (1,000 non-test lines backstop) and `AGENTS.md` concise as a map (100 own lines backstop).
-- No model names in tracked files.
+- Keep code files modular (1,000 non-test lines backstop, enforced by CI's `house/file-size` check unless waived in `file-size-allow`).
 
 ### Commits
 
@@ -72,12 +68,11 @@ providers and voice in [docs/PROVIDERS.md](docs/PROVIDERS.md),
 Agency packs and anything derived from an agency's scenarios, SOPs or
 geography stay local and never enter the repo, as do provider API keys.
 
-<!-- house:prs v1 begin. Copied from FieldmouseWorks/burrow house/prs.md, verbatim. Change it there, not here: burrow's house sync rewrites everything between these markers. -->
+<!-- house:prs v1 begin. Copied from FieldmouseWorks/burrow house/prs.md, verbatim. Change it there, not here. -->
 ## Pull requests
 
-- One task, one PR: finish the task and open one ready-for-review PR (never draft, no stacks). Pipeline or rule changes land in their own PR first.
-- Leave merging to the steward (or `conaryd` where configured): once review is clean, all threads are resolved, and CI is green, it merges automatically. Answer every finding, push fixes or explain why not, and resolve the thread.
-- Leave a red default branch to the steward unless the pipeline's stuck issue says its jobs gave up (then fix from `autoland/red-<commit>`).
+- One task, one PR: finish the task and open one ready-for-review PR (never draft, no stacks). Rule or workflow changes land in their own PR first.
+- Answer every review finding, push fixes or explain why not, resolve all threads, and merge once CI is green.
 <!-- house:prs end -->
 
 ## Code Review Rules
