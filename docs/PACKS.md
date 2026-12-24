@@ -53,8 +53,9 @@ sources:
 `id` must match `^[a-z0-9][a-z0-9-]{0,63}$`; `version` is `MAJOR.MINOR.PATCH`.
 Protocol entries are `{id, title, owner: agency|vendor, revision?}`.
 
-The first save creates the `local` pack if no pack is installed. A future slice
-will add pack creation/rename and a first-run agency profile.
+The first save creates the `local` pack if no pack is installed. Additional
+named packs and agency profiles can be created or updated from the Library
+controls or via `POST /api/packs` and `PATCH /api/packs/{pack_id}`.
 
 ## CLI
 
@@ -147,7 +148,6 @@ and are applied only when the operator checks **Accept imported approvals**.
 
 ## Deferred
 
-- Pack creation/rename, agency profile, multi-pack Save target.
 - Event evidence timestamps and a two-window observer split.
 - Merge, CSV import, SOP extraction, search/tags, geography picker.
 - Pack signing, a shared registry, and cloud sync.

@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::scenario::{Disclosure, FORMAT_ID, Scenario};
+use crate::scenario::{Disclosure, FORMAT_ID, Scenario, parse_utterance_pair};
 
 const SCHEMA_JSON: &str = include_str!("../../../schemas/scenario.v0.1.schema.json");
 
@@ -114,9 +114,9 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
         ));
     }
 
-    let mut fact_ids = std::collections::BTreeSet::new();
+    let mut facts_by_id = std::collections::BTreeMap::new();
     for fact in &scenario.facts {
-        if !fact_ids.insert(fact.id.clone()) {
+        if facts_by_id.insert(fact.id.as_str(), fact).is_some() {
             problems.push(format!("duplicate fact id '{}'", fact.id));
         }
         if fact.disclosure == Disclosure::AfterEvent && fact.requires_event.is_none() {
@@ -132,31 +132,58 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
         if !item_ids.insert(item.id.clone()) {
             problems.push(format!("duplicate rubric item id '{}'", item.id));
         }
-        if item.anchors.is_none() {
+        let all_anchors = item
+            .anchors
+            .as_ref()
+            .map(|anchors| anchors.all())
+            .unwrap_or_default();
+        if all_anchors.is_empty() {
             problems.push(format!(
                 "rubric item '{}' has no anchors; it can never pass",
                 item.id
             ));
+            continue;
         }
-        if let Some(anchors) = &item.anchors {
-            for anchor in anchors.all() {
-                if let Some(pattern) = &anchor.transcript_regex
-                    && let Err(err) = Regex::new(pattern)
-                {
-                    problems.push(format!(
-                        "rubric item '{}': invalid transcript_regex: {err}",
-                        item.id
-                    ));
-                }
-                if let Some(pair) = &anchor.utterance_pair {
-                    let reference = pair.first().map(String::as_str).unwrap_or_default();
-                    if let Some(fact_id) = reference.strip_prefix("caller_")
-                        && !fact_ids.contains(fact_id)
-                    {
-                        problems.push(format!(
-                            "rubric item '{}': utterance_pair references unknown fact '{fact_id}'",
-                            item.id
-                        ));
+        for anchor in all_anchors {
+            if anchor.transcript_regex.is_none()
+                && anchor.utterance_pair.is_none()
+                && anchor.event.is_none()
+            {
+                problems.push(format!(
+                    "rubric item '{}' contains an empty anchor",
+                    item.id
+                ));
+                continue;
+            }
+            if let Some(pattern) = &anchor.transcript_regex
+                && let Err(err) = Regex::new(pattern)
+            {
+                problems.push(format!(
+                    "rubric item '{}': invalid transcript_regex: {err}",
+                    item.id
+                ));
+            }
+            if let Some(pair) = &anchor.utterance_pair {
+                match parse_utterance_pair(pair) {
+                    Ok(parsed) => {
+                        for fact_id in [parsed.caller_fact_id, parsed.trainee_fact_id] {
+                            match facts_by_id.get(fact_id) {
+                                None => problems.push(format!(
+                                    "rubric item '{}': utterance_pair references unknown fact '{fact_id}'",
+                                    item.id
+                                )),
+                                Some(fact) if fact.verifiable == Some(false) => {
+                                    problems.push(format!(
+                                        "rubric item '{}': utterance_pair targets fact '{fact_id}' which is marked verifiable: false",
+                                        item.id
+                                    ));
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        problems.push(format!("rubric item '{}': {err}", item.id));
                     }
                 }
             }

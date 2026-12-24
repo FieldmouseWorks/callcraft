@@ -404,6 +404,20 @@
     validateTimer = setTimeout(runValidate, 350);
   }
 
+  function preparePayload(source) {
+    const copy = JSON.parse(JSON.stringify(source));
+    for (const item of copy.rubric?.items || []) {
+      if (!item.anchors) continue;
+      if (Array.isArray(item.anchors.any_of) && item.anchors.any_of.length === 0) {
+        delete item.anchors.any_of;
+      }
+      if (Array.isArray(item.anchors.all_of) && item.anchors.all_of.length === 0) {
+        delete item.anchors.all_of;
+      }
+    }
+    return copy;
+  }
+
   async function runValidate() {
     if (!data) return;
     setMeta("Validating...");
@@ -411,7 +425,7 @@
       const result = await api("/api/scenario/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify(preparePayload(data)),
       });
       const warnings = result.warnings || [];
       setMeta(
@@ -436,7 +450,7 @@
       const result = await api("/api/scenario/render", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify(preparePayload(data)),
       });
       setMeta("Rendered", "ok");
       setOutput(result.yaml);

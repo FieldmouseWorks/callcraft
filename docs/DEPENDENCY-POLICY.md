@@ -20,14 +20,16 @@ Latest stable, always. This is not a preference; it is the rule for this project
 
 ## CI gates
 
-Every PR is held to these before it lands, the flake on the merge train's
-candidate (main with the PR on top) and the rest on the PR itself:
+Every PR is held to these before it lands (`.github/workflows/ci.yml` and
+`.github/workflows/house.yml`):
 
-- `nix flake check`: rustfmt, clippy on every target of the whole workspace
-  with warnings as errors, the workspace's tests, and a secrets scan
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- `cargo test --workspace --locked`
 - `cargo audit` (RustSec advisories)
 - `cargo deny check` (advisories, licenses, sources, wildcard bans)
-- Windows build of the Tauri shell (`cargo build -p callcraft-app`)
+- Windows build of the Tauri shell (`cargo build --release -p callcraft-app`)
+- House checks (PR title format, branch rules, 1,000 non-test-line file cap)
 
 GitHub Actions are pinned by commit SHA, not floating tags.
 

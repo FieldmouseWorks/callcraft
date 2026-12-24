@@ -37,7 +37,7 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xapi: Option<Value>,
     /// Unknown fields are preserved so newer files survive older tools.
-    #[serde(flatten)]
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, Value>,
 }
 
@@ -71,6 +71,8 @@ pub struct Persona {
     pub environment: Option<Value>,
     #[serde(default)]
     pub impairments: Vec<String>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +86,8 @@ pub struct Fact {
     pub verifiable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_event: Option<String>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 impl Fact {
@@ -130,6 +134,8 @@ pub enum Disclosure {
 pub struct TimelineEvent {
     pub at_seconds: f64,
     pub caller_state: String,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -141,6 +147,8 @@ pub struct Rubric {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub human_review_required: Option<bool>,
     pub items: Vec<RubricItem>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,6 +162,8 @@ pub struct RubricItem {
     pub evidence_required: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchors: Option<Anchors>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -174,9 +184,9 @@ impl HumanReview {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Anchors {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub any_of: Vec<Anchor>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub all_of: Vec<Anchor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript_regex: Option<String>,
@@ -184,6 +194,8 @@ pub struct Anchors {
     pub utterance_pair: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 impl Anchors {
@@ -196,6 +208,7 @@ impl Anchors {
             transcript_regex: self.transcript_regex.clone(),
             utterance_pair: self.utterance_pair.clone(),
             event: self.event.clone(),
+            extra: BTreeMap::new(),
         })
     }
 
@@ -218,6 +231,56 @@ pub struct Anchor {
     pub utterance_pair: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// Parsed `[caller_<fact_id>, trainee_<fact_id>(_repeat|_confirm)?]` anchor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UtterancePairRef<'a> {
+    pub caller_fact_id: &'a str,
+    pub trainee_fact_id: &'a str,
+}
+
+pub fn parse_utterance_pair(pair: &[String]) -> Result<UtterancePairRef<'_>, String> {
+    if pair.len() != 2 {
+        return Err(format!(
+            "utterance_pair must have exactly 2 elements, found {}",
+            pair.len()
+        ));
+    }
+    let caller_fact_id = pair[0]
+        .strip_prefix("caller_")
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "utterance_pair first element '{}' must have the form 'caller_<fact_id>'",
+                pair[0]
+            )
+        })?;
+    let trainee_rest = pair[1]
+        .strip_prefix("trainee_")
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "utterance_pair second element '{}' must have the form 'trainee_<fact_id>_repeat' or 'trainee_<fact_id>_confirm'",
+                pair[1]
+            )
+        })?;
+    let trainee_fact_id = trainee_rest
+        .strip_suffix("_repeat")
+        .or_else(|| trainee_rest.strip_suffix("_confirm"))
+        .unwrap_or(trainee_rest);
+    if trainee_fact_id.is_empty() {
+        return Err(format!(
+            "utterance_pair second element '{}' must reference a fact id",
+            pair[1]
+        ));
+    }
+    Ok(UtterancePairRef {
+        caller_fact_id,
+        trainee_fact_id,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,6 +288,8 @@ pub struct Geography {
     pub pack: String,
     #[serde(default)]
     pub references: Vec<String>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,4 +297,6 @@ pub struct Safety {
     pub disclaimer: String,
     #[serde(default)]
     pub content_warnings: Vec<String>,
+    #[serde(default, flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
 }

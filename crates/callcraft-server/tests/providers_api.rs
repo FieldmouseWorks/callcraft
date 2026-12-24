@@ -324,3 +324,24 @@ fn unsafe_endpoints_and_missing_models_are_rejected() {
         .expect("unknown provider test");
     assert_eq!(unknown.status(), reqwest::StatusCode::BAD_REQUEST);
 }
+
+#[test]
+fn keyring_reports_false_when_init_fails() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = SettingsStore::with_keyring_probe(dir.path().join("adapters.json"), true, || false);
+    assert!(!store.keyring_enabled());
+    assert!(store.save_key("openai", "secret").is_err());
+
+    let (port, _handle) = start_server("test-token", store);
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::blocking::Client::new();
+
+    let listing: Value = client
+        .get(format!("{base}/api/providers"))
+        .header("X-Callcraft-Token", "test-token")
+        .send()
+        .expect("providers request")
+        .json()
+        .expect("providers JSON");
+    assert_eq!(listing["keyring"], json!(false));
+}

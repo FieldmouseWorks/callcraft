@@ -12,7 +12,7 @@ pub mod openai_compatible;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Once;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -390,6 +390,7 @@ pub struct StoredSpeech {
 pub struct SettingsStore {
     config_path: PathBuf,
     keyring_enabled: bool,
+    keyring_probe: fn() -> bool,
 }
 
 impl SettingsStore {
@@ -400,13 +401,23 @@ impl SettingsStore {
         Self {
             config_path: root.join("callcraft").join("adapters.json"),
             keyring_enabled: env::var("CALLCRAFT_DISABLE_KEYRING").ok().as_deref() != Some("1"),
+            keyring_probe: init_keyring,
         }
     }
 
     pub fn with_path(config_path: PathBuf, keyring_enabled: bool) -> Self {
+        Self::with_keyring_probe(config_path, keyring_enabled, init_keyring)
+    }
+
+    pub fn with_keyring_probe(
+        config_path: PathBuf,
+        keyring_enabled: bool,
+        keyring_probe: fn() -> bool,
+    ) -> Self {
         Self {
             config_path,
             keyring_enabled,
+            keyring_probe,
         }
     }
 
@@ -448,7 +459,7 @@ impl SettingsStore {
     }
 
     pub fn keyring_enabled(&self) -> bool {
-        self.keyring_enabled
+        self.keyring_enabled && (self.keyring_probe)()
     }
 
     pub fn load_key(&self, provider_id: &str) -> Option<String> {
@@ -464,7 +475,7 @@ impl SettingsStore {
     }
 
     pub fn load_key_ns(&self, namespace: &str, provider_id: &str) -> Option<String> {
-        if !self.keyring_enabled {
+        if !self.keyring_enabled() {
             return None;
         }
         keyring_entry(namespace, provider_id)
@@ -479,7 +490,7 @@ impl SettingsStore {
         provider_id: &str,
         api_key: &str,
     ) -> Result<(), String> {
-        if !self.keyring_enabled {
+        if !self.keyring_enabled() {
             return Err("OS keychain is unavailable or disabled".to_string());
         }
         keyring_entry(namespace, provider_id)?
@@ -488,7 +499,7 @@ impl SettingsStore {
     }
 
     pub fn delete_key_ns(&self, namespace: &str, provider_id: &str) {
-        if !self.keyring_enabled {
+        if !self.keyring_enabled() {
             return;
         }
         if let Ok(entry) = keyring_entry(namespace, provider_id) {
@@ -498,7 +509,9 @@ impl SettingsStore {
 }
 
 fn keyring_entry(namespace: &str, provider_id: &str) -> Result<keyring_core::Entry, String> {
-    init_keyring();
+    if !init_keyring() {
+        return Err("OS keychain is unavailable or disabled".to_string());
+    }
     keyring_core::Entry::new("callcraft", &format!("{namespace}:{provider_id}"))
         .map_err(|error| format!("keychain: {error}"))
 }
@@ -521,22 +534,26 @@ fn remove_if_exists(path: &Path) -> Result<(), String> {
     }
 }
 
-fn init_keyring() {
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
+fn init_keyring() -> bool {
+    static INITIALIZED: OnceLock<bool> = OnceLock::new();
+    *INITIALIZED.get_or_init(|| {
         #[cfg(target_os = "linux")]
         if let Ok(store) = dbus_secret_service_keyring_store::Store::new() {
             keyring_core::set_default_store(store);
+            return true;
         }
         #[cfg(target_os = "windows")]
         if let Ok(store) = windows_native_keyring_store::Store::new() {
             keyring_core::set_default_store(store);
+            return true;
         }
         #[cfg(target_os = "macos")]
         if let Ok(store) = apple_native_keyring_store::Store::new() {
             keyring_core::set_default_store(store);
+            return true;
         }
-    });
+        false
+    })
 }
 
 fn default_config_dir() -> PathBuf {
