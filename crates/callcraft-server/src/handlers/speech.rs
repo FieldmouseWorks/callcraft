@@ -111,6 +111,7 @@ pub(crate) async fn voice_turn(
     let mut payload = json!({
         "ok": true,
         "transcript": transcript,
+        "utterances": outcome.transcript,
         "caller": outcome.caller.clone(),
         "caller_source": outcome.source,
         "caller_error": outcome.caller_error,

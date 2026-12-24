@@ -87,3 +87,98 @@ fn replay_produces_byte_identical_report() {
 
     assert_eq!(first_json, second_json);
 }
+
+#[test]
+fn utterance_pair_enforces_second_element_in_scoring() {
+    let mut scenario = scenario();
+    let mut session = callcraft_core::session::Session::new(&scenario, "test", started_at());
+    session.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "1234 Firwood Lane, Cedar Hollow".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    session.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Copy, 1234 Firwood Lane, Cedar Hollow.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+
+    // Replace address_verified with only an utterance_pair whose second element is invalid.
+    let address_item = scenario
+        .rubric
+        .items
+        .iter_mut()
+        .find(|item| item.id == "address_verified")
+        .expect("address_verified item");
+    address_item.anchors = Some(callcraft_core::scenario::Anchors {
+        any_of: vec![callcraft_core::scenario::Anchor {
+            utterance_pair: Some(vec!["caller_address".to_string(), "anything".to_string()]),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let eval = scoring::evaluate(&scenario, &session);
+    let result = eval
+        .items
+        .iter()
+        .find(|item| item.id == "address_verified")
+        .expect("result");
+    assert_eq!(
+        result.machine_result,
+        ItemStatus::Fail,
+        "invalid second element must not pass utterance_pair scoring"
+    );
+
+    // With a second element pointing at callback instead of address, repeating only address fails.
+    let address_item = scenario
+        .rubric
+        .items
+        .iter_mut()
+        .find(|item| item.id == "address_verified")
+        .expect("address_verified item");
+    address_item.anchors = Some(callcraft_core::scenario::Anchors {
+        any_of: vec![callcraft_core::scenario::Anchor {
+            utterance_pair: Some(vec![
+                "caller_address".to_string(),
+                "trainee_callback_repeat".to_string(),
+            ]),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let eval = scoring::evaluate(&scenario, &session);
+    let result = eval
+        .items
+        .iter()
+        .find(|item| item.id == "address_verified")
+        .expect("result");
+    assert_eq!(result.machine_result, ItemStatus::Fail);
+
+    // Repeating the matching address with trainee_address_repeat passes.
+    let address_item = scenario
+        .rubric
+        .items
+        .iter_mut()
+        .find(|item| item.id == "address_verified")
+        .expect("address_verified item");
+    address_item.anchors = Some(callcraft_core::scenario::Anchors {
+        any_of: vec![callcraft_core::scenario::Anchor {
+            utterance_pair: Some(vec![
+                "caller_address".to_string(),
+                "trainee_address_repeat".to_string(),
+            ]),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let eval = scoring::evaluate(&scenario, &session);
+    let result = eval
+        .items
+        .iter()
+        .find(|item| item.id == "address_verified")
+        .expect("result");
+    assert_eq!(result.machine_result, ItemStatus::Pass);
+}

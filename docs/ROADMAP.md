@@ -113,6 +113,17 @@ extraction, library search/tags, CSV, geography picker, or client polish.
 - Structured GitHub issue templates (bug report, synthetic scenario proposal,
   feature/adapter proposal) enforcing the content-policy boundary.
 
+### Core, UI, and hygiene bug sweep
+
+- Enforced `utterance_pair` element-2 validation/scoring (`#44`), rejected
+  empty `anchors` (`#45`), preserved unknown nested YAML fields on round-trip
+  (`#46`), and enforced `fact.verifiable: false` (`#47`).
+- Made transcript updates additive in the Logbook UI (`#48`), stopped active
+  `MediaRecorder` / microphone streams on session exit (`#49`), and reported
+  real keyring initialization state in `GET /api/providers` (`#50`).
+- Removed unused workspace dependencies from `Cargo.toml` and reconciled stale
+  CI/pack docs (`docs/DEPENDENCY-POLICY.md`, `docs/PACKS.md`).
+
 ## Next
 
 Ordered, not dated.

@@ -58,3 +58,201 @@ fn content_policy_warns_and_strict_rejects() {
     let error = validate_yaml(&text, true).expect_err("strict mode rejects");
     assert!(error.to_string().contains("555-01xx"));
 }
+
+#[test]
+fn rejects_empty_anchors() {
+    let empty_object = r#"
+format: callcraft-scenario/v0.1
+id: empty-anchors-001
+title: Empty Anchors Object
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors: {}
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(empty_object, false).is_err(),
+        "anchors: {{}} must fail validation"
+    );
+
+    let empty_any_of = r#"
+format: callcraft-scenario/v0.1
+id: empty-any-of-001
+title: Empty Any Of
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of: []
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(empty_any_of, false).is_err(),
+        "anchors: {{ any_of: [] }} must fail validation"
+    );
+}
+
+#[test]
+fn validates_second_element_of_utterance_pair() {
+    let base = read("fixtures/valid/minimal.yaml").replace("\r\n", "\n");
+
+    let valid_repeat = base.replace(
+        "- transcript_regex: \"(?i)address\"",
+        "- utterance_pair: [caller_address, trainee_address_repeat]",
+    );
+    assert_ne!(valid_repeat, base);
+    validate_yaml(&valid_repeat, false).expect("valid repeat pair should pass");
+
+    let valid_confirm = base.replace(
+        "- transcript_regex: \"(?i)address\"",
+        "- utterance_pair: [caller_address, trainee_address_confirm]",
+    );
+    assert_ne!(valid_confirm, base);
+    validate_yaml(&valid_confirm, false).expect("valid confirm pair should pass");
+
+    let bad_second = base.replace(
+        "- transcript_regex: \"(?i)address\"",
+        "- utterance_pair: [caller_address, anything]",
+    );
+    assert_ne!(bad_second, base);
+    assert!(
+        validate_yaml(&bad_second, false).is_err(),
+        "utterance_pair with non-trainee second element must fail"
+    );
+
+    let unknown_second_fact = base.replace(
+        "- transcript_regex: \"(?i)address\"",
+        "- utterance_pair: [caller_address, trainee_nonexistent_repeat]",
+    );
+    assert_ne!(unknown_second_fact, base);
+    assert!(
+        validate_yaml(&unknown_second_fact, false).is_err(),
+        "utterance_pair second element referencing unknown fact must fail"
+    );
+}
+
+#[test]
+fn rejects_utterance_pair_targeting_non_verifiable_fact() {
+    let yaml = r#"
+format: callcraft-scenario/v0.1
+id: non-verifiable-001
+title: Non-verifiable Fact Target
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+    verifiable: false
+rubric:
+  items:
+    - id: address_verified
+      description: Confirms the address
+      critical: true
+      anchors:
+        any_of:
+          - utterance_pair: [caller_address, trainee_address_repeat]
+safety:
+  disclaimer: "Training simulation."
+"#;
+    let err = validate_yaml(yaml, false).expect_err("non-verifiable fact must fail");
+    assert!(err.to_string().contains("verifiable: false"));
+}
+
+#[test]
+fn preserves_unknown_nested_fields_on_yaml_round_trip() {
+    let yaml = r#"
+format: callcraft-scenario/v0.1
+id: nested-extra-001
+title: Nested Extra Preservation
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+future_top_level: kept
+persona:
+  display_name: Sam
+  notes: "speaks softly"
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+    confidence: 0.95
+timeline:
+  - at_seconds: 0
+    caller_state: calm
+    mood_code: steady
+rubric:
+  scoring: checklist
+  rubric_meta: v2
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      weight: 2
+      anchors:
+        group_note: keep_me
+        any_of:
+          - transcript_regex: "(?i)address"
+            anchor_note: keep_anchor
+geography:
+  pack: synthetic
+  region: north
+safety:
+  disclaimer: "Training simulation."
+  reviewed_by: committee
+"#;
+
+    let first = validate_yaml(yaml, false).expect("validates with nested extras");
+    let rendered = callcraft_core::render_yaml(&first.scenario).expect("renders yaml");
+    let second = validate_yaml(&rendered, false).expect("round-trip validates");
+
+    assert_eq!(second.scenario.extra["future_top_level"], "kept");
+    assert_eq!(second.scenario.persona.extra["notes"], "speaks softly");
+    assert_eq!(second.scenario.facts[0].extra["confidence"], 0.95);
+    assert_eq!(second.scenario.timeline[0].extra["mood_code"], "steady");
+    assert_eq!(second.scenario.rubric.extra["rubric_meta"], "v2");
+    assert_eq!(second.scenario.rubric.items[0].extra["weight"], 2);
+    let anchors = second.scenario.rubric.items[0]
+        .anchors
+        .as_ref()
+        .expect("anchors");
+    assert_eq!(anchors.extra["group_note"], "keep_me");
+    assert_eq!(anchors.any_of[0].extra["anchor_note"], "keep_anchor");
+    assert_eq!(
+        second.scenario.geography.as_ref().expect("geo").extra["region"],
+        "north"
+    );
+    assert_eq!(second.scenario.safety.extra["reviewed_by"], "committee");
+}

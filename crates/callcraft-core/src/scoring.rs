@@ -1,7 +1,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::scenario::{Anchor, RubricItem, Scenario};
+use crate::scenario::{Anchor, RubricItem, Scenario, parse_utterance_pair};
 use crate::session::{Session, Speaker, Utterance};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,20 +154,38 @@ fn match_anchor(
     }
 
     if let Some(pair) = &anchor.utterance_pair {
-        let reference = pair.first().map(String::as_str).unwrap_or_default();
-        let fact_id = reference.strip_prefix("caller_").unwrap_or(reference);
-        let Some(fact) = scenario.facts.iter().find(|fact| fact.id == fact_id) else {
+        let Ok(parsed) = parse_utterance_pair(pair) else {
             return (false, Vec::new());
         };
+        let Some(caller_fact) = scenario
+            .facts
+            .iter()
+            .find(|fact| fact.id == parsed.caller_fact_id)
+        else {
+            return (false, Vec::new());
+        };
+        let Some(trainee_fact) = scenario
+            .facts
+            .iter()
+            .find(|fact| fact.id == parsed.trainee_fact_id)
+        else {
+            return (false, Vec::new());
+        };
+        if caller_fact.verifiable == Some(false) || trainee_fact.verifiable == Some(false) {
+            return (false, Vec::new());
+        }
         let Some(disclosure_index) = utterances.iter().position(|utterance| {
             utterance.speaker == Speaker::Caller
-                && utterance.fact_ids.iter().any(|id| id == fact_id)
+                && utterance
+                    .fact_ids
+                    .iter()
+                    .any(|id| id == parsed.caller_fact_id)
         }) else {
             return (false, Vec::new());
         };
         for utterance in utterances.iter().skip(disclosure_index + 1) {
             if utterance.speaker == Speaker::Trainee
-                && value_in_utterance(&fact.value_text(), &utterance.text)
+                && value_in_utterance(&trainee_fact.value_text(), &utterance.text)
             {
                 return (
                     true,

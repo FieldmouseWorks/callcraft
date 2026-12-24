@@ -100,11 +100,19 @@
   "$defs": {
     "anchors": {
       "type": "object",
+      "minProperties": 1,
+      "anyOf": [
+        { "required": ["any_of"], "properties": { "any_of": { "minItems": 1 } } },
+        { "required": ["all_of"], "properties": { "all_of": { "minItems": 1 } } },
+        { "required": ["transcript_regex"] },
+        { "required": ["utterance_pair"] },
+        { "required": ["event"] }
+      ],
       "properties": {
         "any_of": { "type": "array", "items": { "$ref": "#/$defs/anchor" } },
         "all_of": { "type": "array", "items": { "$ref": "#/$defs/anchor" } },
         "transcript_regex": { "type": "string" },
-        "utterance_pair": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+        "utterance_pair": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
         "event": { "type": "string" }
       }
     },
@@ -113,7 +121,7 @@
       "minProperties": 1,
       "properties": {
         "transcript_regex": { "type": "string" },
-        "utterance_pair": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+        "utterance_pair": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
         "event": { "type": "string" }
       }
     }

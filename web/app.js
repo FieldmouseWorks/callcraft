@@ -26,9 +26,12 @@ const sessionApproval = $("session-approval");
 let sessionId = null;
 let scenarioId = null;
 let recordedEvents = new Set();
+let renderedUtteranceIds = new Set();
 let report = null;
 let finished = false;
 let recorder = null;
+let activeStream = null;
+let recordingAborted = false;
 let chunks = [];
 let sessionStartedAt = null;
 let briefTimer = null;
@@ -170,9 +173,10 @@ function bubble(kind, text, time, utteranceId) {
   appendLogRow(kind, text, time ?? elapsedLogTime(), utteranceId);
 }
 
-function renderTranscript(utterances) {
-  transcriptEl.replaceChildren();
+function syncTranscript(utterances) {
   for (const utterance of utterances || []) {
+    if (utterance.id && renderedUtteranceIds.has(utterance.id)) continue;
+    if (utterance.id) renderedUtteranceIds.add(utterance.id);
     appendLogRow(
       utterance.speaker,
       utterance.text,
@@ -181,6 +185,25 @@ function renderTranscript(utterances) {
     );
   }
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
+}
+
+function cancelRecording() {
+  recordingAborted = true;
+  if (recorder && recorder.state !== "inactive") {
+    try {
+      recorder.stop();
+    } catch {
+      // Ignore stop errors if the recorder already transitioned.
+    }
+  }
+  if (activeStream) {
+    activeStream.getTracks().forEach((track) => track.stop());
+    activeStream = null;
+  }
+  recorder = null;
+  chunks = [];
+  recordButton.classList.remove("recording");
+  recordButton.textContent = "Record turn";
 }
 
 function renderEvents(events) {
@@ -248,9 +271,11 @@ async function startSession() {
 }
 
 function beginSession(data) {
+  cancelRecording();
   sessionId = data.session_id;
   scenarioId = data.scenario.id;
   recordedEvents = new Set();
+  renderedUtteranceIds = new Set();
   report = null;
   finished = false;
   sessionStartedAt = Date.now();
@@ -300,7 +325,7 @@ async function sendTurn() {
       body: JSON.stringify({ text }),
     });
     if (Array.isArray(data.transcript)) {
-      renderTranscript(data.transcript);
+      syncTranscript(data.transcript);
     } else {
       bubble("trainee", text);
       bubble("caller", data.caller);
@@ -350,17 +375,31 @@ async function toggleRecording() {
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!sessionId || finished) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    const targetSessionId = sessionId;
+    activeStream = stream;
+    recordingAborted = false;
     chunks = [];
-    recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = (event) => {
+    const currentRecorder = new MediaRecorder(stream);
+    recorder = currentRecorder;
+    currentRecorder.ondataavailable = (event) => {
       if (event.data.size) chunks.push(event.data);
     };
-    recorder.onstop = async () => {
+    currentRecorder.onstop = async () => {
       stream.getTracks().forEach((track) => track.stop());
-      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      await sendVoice(blob);
+      if (activeStream === stream) activeStream = null;
+      if (recordingAborted || !sessionId || sessionId !== targetSessionId || finished) {
+        chunks = [];
+        if (recorder === currentRecorder) recorder = null;
+        return;
+      }
+      const blob = new Blob(chunks, { type: currentRecorder.mimeType || "audio/webm" });
+      await sendVoice(blob, targetSessionId);
     };
-    recorder.start();
+    currentRecorder.start();
     recordButton.classList.add("recording");
     recordButton.textContent = "Stop recording";
     voiceMeta.textContent = "Recording...";
@@ -371,12 +410,18 @@ async function toggleRecording() {
   }
 }
 
-async function sendVoice(blob) {
+async function sendVoice(blob, targetSessionId) {
+  if (!targetSessionId || targetSessionId !== sessionId || finished) {
+    recordButton.classList.remove("recording");
+    recordButton.textContent = "Record turn";
+    recorder = null;
+    return;
+  }
   recordButton.disabled = true;
   voiceMeta.textContent = "Transcribing...";
   voiceMeta.className = "meta";
   try {
-    const response = await fetch(`/api/sessions/${sessionId}/voice-turn`, {
+    const response = await fetch(`/api/sessions/${targetSessionId}/voice-turn`, {
       method: "POST",
       headers: {
         "Content-Type": blob.type || "audio/webm",
@@ -393,8 +438,13 @@ async function sendVoice(blob) {
     if (!response.ok || data.ok === false) {
       throw new Error(data.error || `HTTP ${response.status}`);
     }
-    bubble("trainee", data.transcript);
-    bubble("caller", data.caller);
+    if (targetSessionId !== sessionId) return;
+    if (Array.isArray(data.utterances)) {
+      syncTranscript(data.utterances);
+    } else {
+      bubble("trainee", data.transcript);
+      bubble("caller", data.caller);
+    }
     if (data.audio_base64) {
       callerAudio.hidden = false;
       callerAudio.src = `data:${data.audio_mime || "audio/wav"};base64,${data.audio_base64}`;
@@ -419,7 +469,7 @@ async function finishSession() {
     const data = await api(`/api/sessions/${sessionId}/finish`, { method: "POST" });
     report = data.report;
     finished = true;
-    if (recorder && recorder.state === "recording") recorder.stop();
+    cancelRecording();
     $("finish").disabled = true;
     $("send").disabled = true;
     $("record").disabled = true;
@@ -546,14 +596,15 @@ $("finish").addEventListener("click", finishSession);
 $("download").addEventListener("click", downloadReport);
 $("back-to-brief").addEventListener("click", () => {
   if (!finished && sessionId && !window.confirm("Leave this session without scoring?")) return;
+  cancelRecording();
   document.body.classList.remove("session-live", "session-review");
   $("session-stage-label").textContent = "Run / Live call";
   sessionPanel.hidden = true;
   sessionId = null;
+  renderedUtteranceIds = new Set();
   report = null;
   finished = false;
   sessionStartedAt = null;
-  recordButton.classList.remove("recording");
   scorecard.hidden = true;
   scorecard.innerHTML = "";
   $("download").disabled = true;
