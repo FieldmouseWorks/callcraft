@@ -109,8 +109,9 @@ extraction, library search/tags, CSV, geography picker, or client polish.
 ### Release and contributor workflow
 
 - Tagged release workflow (`.github/workflows/release.yml`) building Linux,
-  macOS, and Windows CLI binaries, the Windows desktop shell, `cargo-tree.txt`,
-  and `SHA256SUMS.txt`.
+  macOS, and Windows CLI binaries, the Windows desktop shell, bundled
+  `examples/` and `scripts/`, per-target `cargo-tree-*.txt` inventories, and
+  `SHA256SUMS.txt`.
 - Structured GitHub issue templates (bug report, synthetic scenario proposal,
   feature/adapter proposal) enforcing the content-policy boundary.
 - Contributor onboarding guide (`CONTRIBUTING.md`) and updated `README.md`
@@ -191,7 +192,7 @@ becomes a product. All must hold:
 | 2026-11-15 | Untrusted YAML parses under explicit event, depth, alias, and size budgets | `validate.rs` |
 | 2026-11-16 | Pilot instrument before more content features; approvals and packs stop here for now | Advisor review |
 | 2026-11-16 | Review stack collapsed to foundation, client, and packs branches | PRs #21–#23 |
-| 2026-12-23 | `baseline` ruleset updated (no `review-settled` or `CODEOWNERS` block; Conary OIDC attestation in `ci.yml`); tagged releases ship binaries + `cargo-tree.txt` | `#24`, `.github/workflows/release.yml` |
+| 2026-12-23 | `baseline` ruleset updated (no `review-settled` or `CODEOWNERS` block; Conary OIDC attestation in `ci.yml`); tagged releases ship binaries + bundled examples/scripts + per-target `cargo-tree-*.txt` | `#24`, `.github/workflows/release.yml` |
 
 ## Keeping this current
 

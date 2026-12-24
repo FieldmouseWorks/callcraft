@@ -23,7 +23,11 @@ Direction, current slice, shipped work, decisions, and the pilot gate live in
 
 Prebuilt CLI binaries (Linux, macOS, Windows) and the Windows desktop shell are
 published on [GitHub Releases](https://github.com/FieldmouseWorks/callcraft/releases)
-with `SHA256SUMS.txt` and `cargo-tree.txt` attached.
+with `SHA256SUMS.txt` and per-target `cargo-tree-*.txt` dependency trees
+attached. Each archive bundles `examples/` and `scripts/` so you can unpack it
+and run `./callcraft demo examples/chest-pain-001.scenario.yaml` directly
+(replace `cargo run -p callcraft-cli --` below with `./callcraft` or
+`callcraft.exe`).
 
 Or run directly from source with Rust (see [CONTRIBUTING.md](CONTRIBUTING.md)
 for dev setup):
