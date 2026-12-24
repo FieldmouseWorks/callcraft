@@ -29,10 +29,13 @@ let packDialogMode = "create";
 async function startPackScenario(packId, scenarioId) {
   setStatus("Starting saved scenario...");
   try {
+    const trainee = $("trainee-label")?.value?.trim() || "";
+    const payload = { pack_id: packId, scenario_id: scenarioId };
+    if (trainee) payload.trainee_label = trainee;
     const data = await api("/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pack_id: packId, scenario_id: scenarioId }),
+      body: JSON.stringify(payload),
     });
     beginSession(data);
   } catch (error) {

@@ -11,6 +11,7 @@ const INDEX_HTML: &str = include_str!("../../../../web/index.html");
 const APP_JS: &str = include_str!("../../../../web/app.js");
 const LIBRARY_JS: &str = include_str!("../../../../web/library.js");
 const LIBRARY_CSS: &str = include_str!("../../../../web/library.css");
+const RECORDS_JS: &str = include_str!("../../../../web/records.js");
 const AUTHOR_JS: &str = include_str!("../../../../web/author.js");
 const SETTINGS_JS: &str = include_str!("../../../../web/settings.js");
 const STYLES_CSS: &str = include_str!("../../../../web/styles.css");
@@ -39,6 +40,14 @@ pub(crate) async fn library_css() -> Response {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
         LIBRARY_CSS,
+    )
+        .into_response()
+}
+
+pub(crate) async fn records_js() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        RECORDS_JS,
     )
         .into_response()
 }

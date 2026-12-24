@@ -1,11 +1,12 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::eventlog::session_id;
+use crate::grading::{AgreementSummary, BlindGrade};
 use crate::scenario::{FORMAT_VERSION, Scenario};
 use crate::scoring::Evaluation;
-use crate::session::{Session, StageLatency, Utterance};
+use crate::session::{RecordedEvent, Session, StageLatency, Utterance};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cost {
     pub stt_usd: f64,
     pub llm_usd: f64,
@@ -13,18 +14,45 @@ pub struct Cost {
     pub total_usd: f64,
 }
 
-#[derive(Debug, Serialize)]
+impl Cost {
+    pub fn add_stt(&mut self, usd: f64) {
+        self.stt_usd = round_usd(self.stt_usd + usd.max(0.0));
+        self.recompute_total();
+    }
+
+    pub fn add_llm(&mut self, usd: f64) {
+        self.llm_usd = round_usd(self.llm_usd + usd.max(0.0));
+        self.recompute_total();
+    }
+
+    pub fn add_tts(&mut self, usd: f64) {
+        self.tts_usd = round_usd(self.tts_usd + usd.max(0.0));
+        self.recompute_total();
+    }
+
+    fn recompute_total(&mut self) {
+        self.total_usd = round_usd(self.stt_usd + self.llm_usd + self.tts_usd);
+    }
+}
+
+fn round_usd(value: f64) -> f64 {
+    (value * 1_000_000.0).round() / 1_000_000.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Latency {
     pub p50_ms: Option<u64>,
     pub p95_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunContext {
     pub scenario_sha256: String,
     pub pack_id: Option<String>,
     pub pack_version: Option<String>,
     pub approval: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trainee_label: Option<String>,
 }
 
 impl RunContext {
@@ -34,11 +62,12 @@ impl RunContext {
             pack_id: None,
             pack_version: None,
             approval: "none".to_string(),
+            trainee_label: None,
         }
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Report {
     pub format_version: String,
     pub scenario_id: String,
@@ -47,12 +76,20 @@ pub struct Report {
     pub pack_id: Option<String>,
     pub pack_version: Option<String>,
     pub approval: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trainee_label: Option<String>,
     pub session_id: String,
     pub mode: String,
     pub started_at: String,
     pub transcript: Vec<Utterance>,
     pub events: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_records: Vec<RecordedEvent>,
     pub evaluation: Evaluation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blind_grade: Option<BlindGrade>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement: Option<AgreementSummary>,
     pub stages: Vec<StageLatency>,
     pub cost: Cost,
     pub latency_ms: Latency,
@@ -78,19 +115,18 @@ pub fn build(
         pack_id: context.pack_id.clone(),
         pack_version: context.pack_version.clone(),
         approval: context.approval.clone(),
+        trainee_label: context.trainee_label.clone(),
         session_id: session_id(log_jsonl),
         mode: session.mode.clone(),
         started_at: session.started_at.clone(),
         transcript: session.transcript().cloned().collect(),
         events: session.events().map(str::to_string).collect(),
+        event_records: session.recorded_events().collect(),
         evaluation,
+        blind_grade: None,
+        agreement: None,
         stages: session.latencies().cloned().collect(),
-        cost: Cost {
-            stt_usd: 0.0,
-            llm_usd: 0.0,
-            tts_usd: 0.0,
-            total_usd: 0.0,
-        },
+        cost: session.cost.clone(),
         latency_ms: Latency {
             p50_ms: percentile_ms(&latencies, 0.50),
             p95_ms: percentile_ms(&latencies, 0.95),

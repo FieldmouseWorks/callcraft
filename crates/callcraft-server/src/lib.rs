@@ -6,9 +6,11 @@
 
 mod auth;
 mod caller_llm;
+mod cost;
 mod handlers;
 pub mod packs;
 pub mod providers;
+pub mod records;
 pub mod speech;
 mod util;
 
@@ -68,6 +70,7 @@ struct AppState {
     caller: Arc<Mutex<CallerConfig>>,
     settings: providers::SettingsStore,
     packs: packs::PackStore,
+    records: records::RecordStore,
     http: reqwest::Client,
 }
 
@@ -148,6 +151,27 @@ pub fn start_with_adapters_store_and_packs(
     settings: providers::SettingsStore,
     packs: packs::PackStore,
 ) -> anyhow::Result<(u16, std::thread::JoinHandle<()>)> {
+    start_with_stores(
+        port,
+        token,
+        speech,
+        caller,
+        settings,
+        packs,
+        records::RecordStore::from_env(),
+    )
+}
+
+/// Start with explicit adapters, settings, packs, and session record storage.
+pub fn start_with_stores(
+    port: u16,
+    token: String,
+    speech: speech::SpeechConfig,
+    caller: CallerConfig,
+    settings: providers::SettingsStore,
+    packs: packs::PackStore,
+    records: records::RecordStore,
+) -> anyhow::Result<(u16, std::thread::JoinHandle<()>)> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", port))?;
     listener.set_nonblocking(true)?;
     let actual_port = listener.local_addr()?.port();
@@ -162,6 +186,7 @@ pub fn start_with_adapters_store_and_packs(
         caller: Arc::new(Mutex::new(caller)),
         settings,
         packs,
+        records,
         http,
     };
 
@@ -185,6 +210,7 @@ fn app(state: AppState) -> Router {
         .route("/app.js", get(handlers::static_files::app_js))
         .route("/library.js", get(handlers::static_files::library_js))
         .route("/library.css", get(handlers::static_files::library_css))
+        .route("/records.js", get(handlers::static_files::records_js))
         .route("/author.js", get(handlers::static_files::author_js))
         .route("/settings.js", get(handlers::static_files::settings_js))
         .route("/styles.css", get(handlers::static_files::styles))
@@ -284,6 +310,19 @@ fn app(state: AppState) -> Router {
         .route(
             "/api/sessions/{id}/voice-turn",
             post(handlers::speech::voice_turn),
+        )
+        .route("/api/records", get(handlers::records::list_records))
+        .route(
+            "/api/records/{session_id}",
+            get(handlers::records::get_record).delete(handlers::records::delete_record),
+        )
+        .route(
+            "/api/records/{session_id}/override",
+            post(handlers::records::override_item),
+        )
+        .route(
+            "/api/records/{session_id}/blind-grade",
+            post(handlers::records::blind_grade),
         )
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(state)

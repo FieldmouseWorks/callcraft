@@ -4,6 +4,10 @@ use sha2::{Digest, Sha256};
 use crate::scenario::{FORMAT_VERSION, Scenario};
 use crate::session::{Session, SessionItem, Speaker};
 
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Record {
@@ -24,6 +28,8 @@ enum Record {
     },
     Event {
         name: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        t_ms: u64,
     },
     Latency {
         stage: String,
@@ -69,7 +75,10 @@ pub fn to_jsonl(session: &Session, scenario: &Scenario) -> String {
                 t_ms: utterance.t_ms,
                 fact_ids: utterance.fact_ids.clone(),
             },
-            SessionItem::Event { name } => Record::Event { name: name.clone() },
+            SessionItem::Event { name, t_ms } => Record::Event {
+                name: name.clone(),
+                t_ms: *t_ms,
+            },
             SessionItem::Latency(latency) => Record::Latency {
                 stage: latency.stage.clone(),
                 ms: latency.ms,
@@ -138,9 +147,9 @@ pub fn replay(jsonl: &str) -> Result<Session, EventLogError> {
                     fact_ids,
                 });
             }
-            Record::Event { name } => {
+            Record::Event { name, t_ms } => {
                 let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
-                session.add_event(name);
+                session.add_event_at(name, t_ms);
             }
             Record::Latency { stage, ms } => {
                 let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;

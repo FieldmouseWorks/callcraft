@@ -1,6 +1,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::grading::HumanOverride;
 use crate::scenario::{Anchor, RubricItem, Scenario, parse_utterance_pair};
 use crate::session::{Session, Speaker, Utterance};
 
@@ -23,6 +24,8 @@ pub struct ItemResult {
     pub machine_result: ItemStatus,
     pub evidence: Vec<String>,
     pub human_review: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +33,8 @@ pub struct Evaluation {
     pub items: Vec<ItemResult>,
     pub critical_failures: Vec<String>,
     pub human_review_required: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub human_overrides: Vec<HumanOverride>,
     pub overall: ItemStatus,
     /// Rejections of caller output that was not backed by the fact base.
     pub drift_rejections: u32,
@@ -67,6 +72,7 @@ pub fn evaluate(scenario: &Scenario, session: &Session) -> Evaluation {
             machine_result,
             evidence,
             human_review,
+            overridden_by: None,
         });
     }
 
@@ -90,6 +96,7 @@ pub fn evaluate(scenario: &Scenario, session: &Session) -> Evaluation {
         items,
         critical_failures,
         human_review_required,
+        human_overrides: Vec::new(),
         overall,
         drift_rejections: session.drift_rejections,
         adapter_failures: session.adapter_failures,

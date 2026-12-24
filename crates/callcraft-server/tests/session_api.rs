@@ -1,6 +1,11 @@
 use std::path::PathBuf;
 
 use callcraft_core::session::parse_script;
+use callcraft_server::packs::PackStore;
+use callcraft_server::providers::SettingsStore;
+use callcraft_server::records::RecordStore;
+use callcraft_server::speech::SpeechConfig;
+use callcraft_server::{CallerConfig, start_with_stores};
 use serde_json::json;
 
 fn root() -> PathBuf {
@@ -16,8 +21,18 @@ fn read(relative: &str) -> String {
 
 #[test]
 fn session_api_scores_a_good_call() {
+    let dir = tempfile::tempdir().expect("tempdir");
     let token = "test-token";
-    let (port, _handle) = callcraft_server::start(0, token.to_string()).expect("server starts");
+    let (port, _handle) = start_with_stores(
+        0,
+        token.to_string(),
+        SpeechConfig::default(),
+        CallerConfig::default(),
+        SettingsStore::with_path(dir.path().join("adapters.json"), false),
+        PackStore::with_root(dir.path().join("packs")),
+        RecordStore::with_dir(dir.path().join("sessions")),
+    )
+    .expect("server starts");
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::blocking::Client::new();
     let scenario = read("examples/chest-pain-001.scenario.yaml");

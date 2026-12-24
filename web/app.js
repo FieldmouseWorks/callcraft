@@ -217,14 +217,15 @@ function renderEvents(events) {
       if (finished || recordedEvents.has(name)) return;
       button.disabled = true;
       try {
-        await api(`/api/sessions/${sessionId}/events`, {
+        const res = await api(`/api/sessions/${sessionId}/events`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name }),
         });
         recordedEvents.add(name);
         button.classList.add("recorded");
-        bubble("system", `event recorded: ${name}`);
+        const time = res.t_ms !== undefined ? formatUtteranceTime(res.t_ms) : elapsedLogTime();
+        bubble("system", `event recorded: ${name}`, time, `event:${name}`);
         setSessionStatus("Event recorded", "ok");
       } catch (error) {
         button.disabled = false;
@@ -284,9 +285,12 @@ async function startSession() {
   $("start").disabled = true;
 
   try {
+    const trainee = $("trainee-label")?.value?.trim() || "";
+    const headers = { "Content-Type": "text/plain; charset=utf-8" };
+    if (trainee) headers["X-Callcraft-Trainee"] = trainee;
     const data = await api("/api/sessions", {
       method: "POST",
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      headers,
       body: scenarioInput.value,
     });
     beginSession(data);
@@ -324,9 +328,13 @@ function beginSession(data) {
   const approval = data.approval || "none";
   sessionApproval.textContent = approval === "none" ? "UNAPPROVED" : approval.toUpperCase();
   sessionApproval.className = `approval-tag ${approval === "approved" ? "approved" : "unapproved"}`;
+  const traineeLine = data.trainee_label
+    ? `<p class="meta">Trainee: ${escapeHtml(data.trainee_label)}</p>`
+    : "";
   sessionScenario.innerHTML = `
     <strong>${escapeHtml(data.scenario.title)}</strong>
     <p class="meta mono">${escapeHtml(data.scenario.id)}</p>
+    ${traineeLine}
     <p>${escapeHtml(data.scenario.disclaimer)}</p>
   `;
   sessionPanel.hidden = false;
@@ -513,12 +521,93 @@ async function finishSession() {
       report.evaluation.overall.toUpperCase(),
       report.evaluation.overall === "pass" ? "ok" : "bad"
     );
+    if (window.refreshRecords) window.refreshRecords();
     window.scrollTo({
       top: window.innerWidth > 900 ? 0 : Math.max(0, scorecard.offsetTop - 72),
     });
   } catch (error) {
     setStatus(error.message, "bad");
   }
+}
+
+function openReviewFromReport(savedReport, startBlind = false) {
+  cancelRecording();
+  sessionId = savedReport.session_id;
+  scenarioId = savedReport.scenario_id;
+  report = savedReport;
+  finished = true;
+  renderedUtteranceIds = new Set();
+  recordedEvents = new Set(savedReport.events || []);
+  document.body.classList.add("session-live", "session-review");
+  sessionPanel.hidden = false;
+  $("session-title").textContent = savedReport.scenario_id;
+  $("session-stage-label").textContent = startBlind
+    ? "Review / Blind grading"
+    : "Review / Debrief";
+  const approval = savedReport.approval || "none";
+  sessionApproval.textContent = approval === "none" ? "UNAPPROVED" : approval.toUpperCase();
+  sessionApproval.className = `approval-tag ${approval === "approved" ? "approved" : "unapproved"}`;
+  const traineeLine = savedReport.trainee_label
+    ? `<p class="meta">Trainee: ${escapeHtml(savedReport.trainee_label)}</p>`
+    : "";
+  sessionScenario.innerHTML = `
+    <strong>${escapeHtml(savedReport.scenario_id)}</strong>
+    <p class="meta mono">v${escapeHtml(savedReport.scenario_version)} · ${escapeHtml(savedReport.mode)}</p>
+    ${traineeLine}
+  `;
+  eventBar.innerHTML = "";
+  $("finish").disabled = true;
+  $("send").disabled = true;
+  $("record").disabled = true;
+  turnInput.disabled = true;
+  $("download").disabled = false;
+
+  transcriptEl.replaceChildren();
+  const timeline = [];
+  for (const utterance of savedReport.transcript || []) {
+    timeline.push({
+      t_ms: utterance.t_ms || 0,
+      kind: utterance.speaker,
+      text: utterance.text,
+      id: utterance.id,
+    });
+  }
+  for (const ev of savedReport.event_records || []) {
+    timeline.push({
+      t_ms: ev.t_ms || 0,
+      kind: "system",
+      text: `event recorded: ${ev.name}`,
+      id: `event:${ev.name}`,
+    });
+  }
+  timeline.sort((a, b) => a.t_ms - b.t_ms);
+  for (const row of timeline) {
+    if (row.id) renderedUtteranceIds.add(row.id);
+    appendLogRow(row.kind, row.text, formatUtteranceTime(row.t_ms), row.id);
+  }
+
+  if (startBlind && window.renderBlindGradeForm) {
+    setStatus("Blind grading", "warn");
+    setSessionStatus("Blind grading");
+    window.renderBlindGradeForm(scorecard, savedReport, (updated) => {
+      report = updated;
+      $("session-stage-label").textContent = "Review / Debrief";
+      renderScorecard(updated);
+      setStatus("Scored", "ok");
+      setSessionStatus(
+        updated.evaluation.overall.toUpperCase(),
+        updated.evaluation.overall === "pass" ? "ok" : "bad"
+      );
+    });
+  } else {
+    renderScorecard(savedReport);
+    setStatus("Loaded saved debrief", "ok");
+    setSessionStatus(
+      savedReport.evaluation.overall.toUpperCase(),
+      savedReport.evaluation.overall === "pass" ? "ok" : "bad"
+    );
+  }
+  window.scrollTo({ top: 0 });
 }
 
 function renderScorecard(data) {
@@ -528,10 +617,20 @@ function renderScorecard(data) {
   const failed = items.filter((item) => item.result === "fail").length;
   const human = items.filter((item) => item.result === "needs_human").length;
   const overall = String(evaluation.overall || "needs_human").toUpperCase();
+  const blindMap = new Map(
+    (data.blind_grade?.items || []).map((entry) => [entry.item_id, entry])
+  );
   const rows = items
     .map((item) => {
       const label =
         item.result === "pass" ? "PASS" : item.result === "fail" ? "FAIL" : "NEEDS HUMAN";
+      const overrideTag = item.overridden_by
+        ? `<span class="meta">overridden by ${escapeHtml(item.overridden_by)}</span>`
+        : "";
+      const blindEntry = blindMap.get(item.id);
+      const blindTag = blindEntry
+        ? `<span class="meta">blind: ${escapeHtml(blindEntry.result.toUpperCase())}</span>`
+        : "";
       const evidence = (item.evidence || [])
         .map(
           (entry) =>
@@ -539,9 +638,13 @@ function renderScorecard(data) {
         )
         .join(" ");
       return `<tr>
-        <td class="result ${item.result}">${label}</td>
+        <td class="result ${item.result}">${label}${overrideTag}${blindTag}</td>
         <td class="item"><strong>${escapeHtml(item.id)}</strong>${item.description ? `<span class="item-description">${escapeHtml(item.description)}</span>` : ""}${item.critical ? ' <span class="critical">critical</span>' : ""}</td>
         <td>${evidence || "—"}</td>
+        <td class="override-actions">
+          <button type="button" class="ghost" data-override-item="${escapeHtml(item.id)}" data-override-result="pass">Override pass</button>
+          <button type="button" class="ghost" data-override-item="${escapeHtml(item.id)}" data-override-result="fail">Override fail</button>
+        </td>
       </tr>`;
     })
     .join("");
@@ -549,15 +652,21 @@ function renderScorecard(data) {
   const failures = evaluation.critical_failures.length
     ? `<p class="failures">Critical failures: ${escapeHtml(evaluation.critical_failures.join(", "))}</p>`
     : `<p class="clean">No critical failures.</p>`;
+  const agreementBlock = data.agreement
+    ? `<p class="${data.agreement.critical_all_agree ? "clean" : "failures"}">Blind human agreement (${escapeHtml(data.blind_grade?.grader || "trainer")}): ${Math.round(data.agreement.agreement_rate * 100)}% (${data.agreement.agreed_items}/${data.agreement.comparable_items}) · critical ${data.agreement.critical_agreed}/${data.agreement.critical_comparable}</p>`
+    : "";
   const latency = data.latency_ms?.p50_ms;
+  const p95 = data.latency_ms?.p95_ms;
   const meta = [
     `Session ${escapeHtml(data.session_id.slice(0, 12))}`,
-    `cost $${Number(data.cost?.total_usd || 0).toFixed(2)}`,
+    data.trainee_label ? `trainee ${escapeHtml(data.trainee_label)}` : null,
+    `cost $${Number(data.cost?.total_usd || 0).toFixed(4)}`,
     `drift ${evaluation.drift_rejections}`,
     `adapter faults ${evaluation.adapter_failures || 0}`,
     `approval ${data.approval || "none"}`,
     `scenario ${String(data.scenario_sha256 || "").slice(0, 12)}`,
-    latency ? `p50 ${latency} ms` : null,
+    latency !== null && latency !== undefined ? `p50 ${latency} ms` : null,
+    p95 !== null && p95 !== undefined ? `p95 ${p95} ms` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -569,11 +678,15 @@ function renderScorecard(data) {
       <div class="score-stat"><span>Failed</span><strong>${failed}</strong></div>
       <div class="score-stat"><span>Human review</span><strong>${human}</strong></div>
     </div>
-    <h3>Debrief</h3>
+    <div class="sheet-head">
+      <h3>Debrief</h3>
+      <button id="open-blind-grade" class="secondary" type="button">${data.blind_grade ? "Re-grade blind" : "Blind grade"}</button>
+    </div>
     <table>
-      <thead><tr><th>Result</th><th>Item</th><th>Evidence</th></tr></thead>
+      <thead><tr><th>Result</th><th>Item</th><th>Evidence</th><th>Override</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    ${agreementBlock}
     ${failures}
     <p class="meta">${meta}</p>
   `;
@@ -588,7 +701,42 @@ function escapeHtml(value) {
   );
 }
 
-scorecard.addEventListener("click", (event) => {
+scorecard.addEventListener("click", async (event) => {
+  const blindButton = event.target.closest("#open-blind-grade");
+  if (blindButton && report && window.renderBlindGradeForm) {
+    $("session-stage-label").textContent = "Review / Blind grading";
+    window.renderBlindGradeForm(scorecard, report, (updated) => {
+      report = updated;
+      $("session-stage-label").textContent = "Review / Debrief";
+      renderScorecard(updated);
+      setSessionStatus(
+        updated.evaluation.overall.toUpperCase(),
+        updated.evaluation.overall === "pass" ? "ok" : "bad"
+      );
+    });
+    return;
+  }
+  const overrideButton = event.target.closest("[data-override-item]");
+  if (overrideButton && report && window.submitRecordOverride) {
+    try {
+      const updated = await window.submitRecordOverride(
+        report.session_id,
+        overrideButton.dataset.overrideItem,
+        overrideButton.dataset.overrideResult
+      );
+      if (updated) {
+        report = updated;
+        renderScorecard(updated);
+        setSessionStatus(
+          updated.evaluation.overall.toUpperCase(),
+          updated.evaluation.overall === "pass" ? "ok" : "bad"
+        );
+      }
+    } catch (error) {
+      setStatus(error.message, "bad");
+    }
+    return;
+  }
   const link = event.target.closest("[data-evidence]");
   if (!link) return;
   const evidence = link.dataset.evidence;
@@ -703,7 +851,17 @@ async function runDiagnostics() {
 
 $("run-diagnostics").addEventListener("click", runDiagnostics);
 
+$("toggle-observer")?.addEventListener("click", () => {
+  const sheet = $("events-sheet");
+  const button = $("toggle-observer");
+  if (!sheet || !button) return;
+  sheet.hidden = !sheet.hidden;
+  button.setAttribute("aria-pressed", String(sheet.hidden));
+  button.textContent = sheet.hidden ? "Show observer marks" : "Hide observer marks";
+});
+
 window.refreshVoiceStatus = refreshVoiceStatus;
+window.openReviewFromReport = openReviewFromReport;
 
 updateBrief();
 if (token) {

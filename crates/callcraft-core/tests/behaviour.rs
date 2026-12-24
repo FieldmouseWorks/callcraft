@@ -225,3 +225,106 @@ fn utterance_pair_enforces_second_element_in_scoring() {
         .expect("result");
     assert_eq!(result.machine_result, ItemStatus::Pass);
 }
+
+#[test]
+fn human_override_updates_result_without_polluting_machine_result() {
+    let scenario = scenario();
+    let bad = run_scripted(&scenario, &script("scripts/bad-call.yaml"), started_at())
+        .expect("bad script runs");
+    let mut eval = scoring::evaluate(&scenario, &bad);
+    assert_eq!(eval.overall, ItemStatus::Fail);
+
+    // Override a failing critical item to Pass; machine_result must remain Fail.
+    callcraft_core::apply_override(
+        &mut eval,
+        callcraft_core::HumanOverride {
+            item_id: "callback_verified".to_string(),
+            result: ItemStatus::Pass,
+            by: "Sgt. Rivera".to_string(),
+            at: "2026-12-23T20:00:00Z".to_string(),
+            note: Some("Verified verbally on side channel".to_string()),
+        },
+    )
+    .expect("override applies");
+
+    let item = eval
+        .items
+        .iter()
+        .find(|item| item.id == "callback_verified")
+        .expect("callback item");
+    assert_eq!(item.result, ItemStatus::Pass);
+    assert_eq!(item.machine_result, ItemStatus::Fail);
+    assert_eq!(item.overridden_by.as_deref(), Some("Sgt. Rivera"));
+    assert!(
+        !eval
+            .critical_failures
+            .contains(&"callback_verified".to_string())
+    );
+    assert_eq!(eval.human_overrides.len(), 1);
+
+    // Invalid override inputs are rejected.
+    assert!(
+        callcraft_core::apply_override(
+            &mut eval,
+            callcraft_core::HumanOverride {
+                item_id: "callback_verified".to_string(),
+                result: ItemStatus::NeedsHuman,
+                by: "Trainer".to_string(),
+                at: "2026-12-23T20:00:00Z".to_string(),
+                note: None,
+            },
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn blind_grading_computes_agreement_and_critical_parity() {
+    let scenario = scenario();
+    let good = run_scripted(&scenario, &script("scripts/good-call.yaml"), started_at())
+        .expect("good script runs");
+    let eval = scoring::evaluate(&scenario, &good);
+
+    // Agree on every item.
+    let all_agree = callcraft_core::BlindGrade {
+        grader: "Training Officer".to_string(),
+        graded_at: "2026-12-23T20:10:00Z".to_string(),
+        items: eval
+            .items
+            .iter()
+            .map(|item| callcraft_core::BlindItemGrade {
+                item_id: item.id.clone(),
+                result: item.machine_result,
+                note: None,
+            })
+            .collect(),
+    };
+    let summary = callcraft_core::compute_agreement(&eval, &all_agree).expect("agreement computes");
+    assert_eq!(summary.comparable_items, eval.items.len());
+    assert_eq!(summary.agreed_items, eval.items.len());
+    assert_eq!(summary.agreement_rate, 1.0);
+    assert!(summary.critical_all_agree);
+    assert!(summary.disagreements.is_empty());
+
+    // Disagree on one critical item.
+    let mut one_disagree = all_agree;
+    one_disagree.items[0].result = ItemStatus::Fail;
+    let summary =
+        callcraft_core::compute_agreement(&eval, &one_disagree).expect("disagreement computes");
+    assert!(!summary.critical_all_agree);
+    assert_eq!(summary.disagreements.len(), 1);
+    assert!(summary.agreement_rate < 1.0);
+}
+
+#[test]
+fn event_timestamps_survive_jsonl_replay() {
+    let scenario = scenario();
+    let mut session = callcraft_core::session::Session::new(&scenario, "api", started_at());
+    session.add_event_at("protocol_card_delivered".to_string(), 42_500);
+    let log = to_jsonl(&session, &scenario);
+    let replayed = replay(&log).expect("replays");
+    let events: Vec<_> = replayed.recorded_events().collect();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].name, "protocol_card_delivered");
+    assert_eq!(events[0].t_ms, 42_500);
+}

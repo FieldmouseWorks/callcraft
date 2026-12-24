@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::caller::CallerEngine;
+use crate::report::Cost;
 use crate::scenario::Scenario;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,11 +27,22 @@ pub struct StageLatency {
     pub ms: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedEvent {
+    pub name: String,
+    #[serde(default)]
+    pub t_ms: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SessionItem {
     Utterance(Utterance),
-    Event { name: String },
+    Event {
+        name: String,
+        #[serde(default)]
+        t_ms: u64,
+    },
     Latency(StageLatency),
 }
 
@@ -43,6 +55,7 @@ pub struct Session {
     pub items: Vec<SessionItem>,
     pub drift_rejections: u32,
     pub adapter_failures: u32,
+    pub cost: Cost,
     next_id: u64,
 }
 
@@ -70,6 +83,7 @@ impl Session {
             items: Vec::new(),
             drift_rejections: 0,
             adapter_failures: 0,
+            cost: Cost::default(),
             next_id: 0,
         }
     }
@@ -98,7 +112,11 @@ impl Session {
     }
 
     pub fn add_event(&mut self, name: String) {
-        self.items.push(SessionItem::Event { name });
+        self.add_event_at(name, 0);
+    }
+
+    pub fn add_event_at(&mut self, name: String, t_ms: u64) {
+        self.items.push(SessionItem::Event { name, t_ms });
     }
 
     pub fn add_latency(&mut self, stage: String, ms: u64) {
@@ -115,7 +133,17 @@ impl Session {
 
     pub fn events(&self) -> impl Iterator<Item = &str> {
         self.items.iter().filter_map(|item| match item {
-            SessionItem::Event { name } => Some(name.as_str()),
+            SessionItem::Event { name, .. } => Some(name.as_str()),
+            SessionItem::Utterance(_) | SessionItem::Latency(_) => None,
+        })
+    }
+
+    pub fn recorded_events(&self) -> impl Iterator<Item = RecordedEvent> + '_ {
+        self.items.iter().filter_map(|item| match item {
+            SessionItem::Event { name, t_ms } => Some(RecordedEvent {
+                name: name.clone(),
+                t_ms: *t_ms,
+            }),
             SessionItem::Utterance(_) | SessionItem::Latency(_) => None,
         })
     }
@@ -178,7 +206,7 @@ pub fn run_scripted(
     for turn in &script.turns {
         match (&turn.event, &turn.text) {
             (Some(event), _) => {
-                session.add_event(event.clone());
+                session.add_event_at(event.clone(), t_ms);
                 engine.note_event(event);
             }
             (None, Some(text)) => {

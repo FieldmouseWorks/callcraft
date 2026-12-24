@@ -158,3 +158,42 @@
 
 .modal-card .row { justify-content: flex-end; }
 
+.records-sheet { margin-bottom: 18px; }
+
+.pilot-metrics {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sunk);
+}
+
+.trainee-field { margin: 10px 0 12px; }
+
+.blind-banner {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--review);
+  background: var(--sunk);
+}
+
+.blind-header { margin-bottom: 10px; }
+
+.blind-choices {
+  display: flex;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.override-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.override-actions button {
+  padding: 3px 7px;
+  font-size: 0.78rem;
+}
+
+

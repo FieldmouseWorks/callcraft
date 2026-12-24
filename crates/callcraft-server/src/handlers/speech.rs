@@ -12,7 +12,8 @@ use base64::Engine;
 
 use crate::AppState;
 use crate::auth::{TokenQuery, auth_guard, error_response};
-use crate::handlers::sessions::{produce_turn, record_latency};
+use crate::cost;
+use crate::handlers::sessions::{produce_turn, record_latency, record_stt_cost, record_tts_cost};
 use crate::providers;
 use crate::speech;
 
@@ -88,7 +89,14 @@ pub(crate) async fn voice_turn(
     let stt_result = speech::transcribe(&state.http, &stt_config, &mime, &body).await;
     record_latency(&state, &id, "stt", stt_started.elapsed().as_millis() as u64);
     let transcript = match stt_result {
-        Ok(text) => text,
+        Ok(text) => {
+            record_stt_cost(
+                &state,
+                &id,
+                cost::estimate_stt_cost_usd(&stt_config, body.len()),
+            );
+            text
+        }
         Err(error) => return error_response(StatusCode::BAD_GATEWAY, error.message()),
     };
     let transcript = transcript.trim().to_string();
@@ -123,6 +131,11 @@ pub(crate) async fn voice_turn(
         record_latency(&state, &id, "tts", tts_started.elapsed().as_millis() as u64);
         match tts_result {
             Ok((audio, audio_mime)) => {
+                record_tts_cost(
+                    &state,
+                    &id,
+                    cost::estimate_tts_cost_usd(&tts_config, &outcome.caller),
+                );
                 payload["audio_base64"] =
                     json!(base64::engine::general_purpose::STANDARD.encode(audio));
                 payload["audio_mime"] = json!(audio_mime);
