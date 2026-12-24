@@ -160,14 +160,16 @@ function appendLogRow(kind, text, time, utteranceId) {
   if (utteranceId) row.dataset.utteranceId = utteranceId;
   const timeEl = document.createElement("span");
   timeEl.className = "log-time";
-  timeEl.textContent = utteranceId
-    ? time
-      ? `${time} · ${utteranceId}`
-      : utteranceId
-    : time || "";
+  timeEl.textContent = time || "";
   const speaker = document.createElement("span");
   speaker.className = "log-speaker";
   speaker.textContent = kind === "trainee" ? "Trainee" : kind === "caller" ? "Caller" : "Note";
+  if (utteranceId) {
+    const idTag = document.createElement("span");
+    idTag.className = "log-id mono";
+    idTag.textContent = utteranceId;
+    speaker.append(" ", idTag);
+  }
   const body = document.createElement("p");
   body.className = "log-text";
   body.textContent = text;
@@ -469,13 +471,13 @@ async function toggleRecording() {
     voiceMeta.textContent = "Recording...";
     voiceMeta.className = "meta warn";
   } catch (error) {
-    recorderStarting = false;
     if (acquiredStream) {
       acquiredStream.getTracks().forEach((track) => track.stop());
       activeStreams.delete(acquiredStream);
     }
-    recorder = null;
     if (myGen !== sessionGeneration) return;
+    recorderStarting = false;
+    recorder = null;
     recordButton.classList.remove("recording");
     recordButton.textContent = "Record turn";
     voiceMeta.textContent = `microphone: ${error.name}: ${error.message}`;
@@ -739,7 +741,7 @@ function renderScorecard(data) {
     </div>
     <div class="sheet-head">
       <h3>Debrief</h3>
-      ${data.blind_grade ? '<span class="meta">Blind grade recorded</span>' : `<button id="open-blind-grade" class="secondary" type="button" ${disablePersist}>Blind grade</button>`}
+      <span class="meta">${data.blind_grade ? "Blind grade recorded" : "Start blind grading from Prepare → Saved sessions before opening debrief"}</span>
     </div>
     <table>
       <thead><tr><th>Result</th><th>Item</th><th>Evidence</th><th>Override</th></tr></thead>
@@ -761,11 +763,6 @@ function escapeHtml(value) {
 }
 
 scorecard.addEventListener("click", async (event) => {
-  const blindButton = event.target.closest("#open-blind-grade");
-  if (blindButton && report && reportSaved && window.openBlindSessionById) {
-    await window.openBlindSessionById(report.session_id);
-    return;
-  }
   const overrideButton = event.target.closest("[data-override-item]");
   if (overrideButton && report && reportSaved && window.submitRecordOverride) {
     const myGen = sessionGeneration;

@@ -365,7 +365,7 @@
       .map((entry) => entry.trim())
       .filter(Boolean);
     if (!phrases.length) return "";
-    return `(?i)(${phrases.map(escapeRegexLiteral).join("|")})`;
+    return `(?i)\\b(${phrases.map(escapeRegexLiteral).join("|")})\\b`;
   }
 
   // Only classify a regex as a plain phrase list when it parses into literal
@@ -373,8 +373,8 @@
   function regexToPhrases(pattern) {
     if (!pattern) return [];
     const text = String(pattern);
-    if (!text.startsWith("(?i)(") || !text.endsWith(")")) return null;
-    const inner = text.slice(5, -1);
+    if (!text.startsWith("(?i)\\b(") || !text.endsWith(")\\b")) return null;
+    const inner = text.slice(7, -3);
     if (!inner) return null;
 
     const phrases = [];

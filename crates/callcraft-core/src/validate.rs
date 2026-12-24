@@ -156,12 +156,19 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
             continue;
         }
         for anchor in all_anchors {
-            if anchor.transcript_regex.is_none()
-                && anchor.utterance_pair.is_none()
-                && anchor.event.is_none()
-            {
+            let anchor_kind_count = usize::from(anchor.transcript_regex.is_some())
+                + usize::from(anchor.utterance_pair.is_some())
+                + usize::from(anchor.event.is_some());
+            if anchor_kind_count == 0 {
                 problems.push(format!(
                     "rubric item '{}' contains an empty anchor",
+                    item.id
+                ));
+                continue;
+            }
+            if anchor_kind_count > 1 {
+                problems.push(format!(
+                    "rubric item '{}': each anchor must specify only one of transcript_regex, utterance_pair, or event",
                     item.id
                 ));
                 continue;
@@ -178,10 +185,17 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
                             "rubric item '{}': invalid transcript_regex: {err}",
                             item.id
                         )),
-                        Ok(regex) if regex.is_match("") => problems.push(format!(
-                            "rubric item '{}': transcript_regex must not match empty text",
-                            item.id
-                        )),
+                        Ok(regex)
+                            if regex.is_match("")
+                                || regex
+                                    .find("hello")
+                                    .is_some_and(|matched| matched.as_str().is_empty()) =>
+                        {
+                            problems.push(format!(
+                                "rubric item '{}': transcript_regex must not match empty or zero-width text",
+                                item.id
+                            ))
+                        }
                         Ok(_) => {}
                     }
                 }

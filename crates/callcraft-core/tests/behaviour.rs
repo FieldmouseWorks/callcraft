@@ -365,17 +365,101 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
         "wrong single-digit house number must fail verification"
     );
 
-    // Unrelated substring words ("strapped", "begun") must not satisfy critical fire/police checks.
+    // Unordered landmark/wrong-street ("742 Maple Road, Pinebrook, near Alder Ridge") must fail.
     let fire = callcraft_core::validate::validate_yaml(
         &read("examples/structure-fire-001.scenario.yaml"),
         true,
     )
     .expect("fire validates")
     .scenario;
+    let mut fire_reordered = callcraft_core::session::Session::new(&fire, "test", started_at());
+    fire_reordered.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "742 Alder Ridge Road, Pinebrook".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    fire_reordered.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 742 Maple Road, Pinebrook, near Alder Ridge.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&fire, &fire_reordered);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "reordered street/landmark tokens must not pass verification"
+    );
+
+    // Address with ZIP code (7+ total digits) must still verify as an address, not a phone number.
+    let mut zip_scenario = chest.clone();
+    zip_scenario
+        .facts
+        .iter_mut()
+        .find(|f| f.id == "address")
+        .expect("address fact")
+        .value = callcraft_core::scenario::FactValue::Text(
+        "1234 N Firwood Lane, Cedar Hollow 90210".to_string(),
+    );
+    let mut zip_good = callcraft_core::session::Session::new(&zip_scenario, "test", started_at());
+    zip_good.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "1234 N Firwood Lane, Cedar Hollow 90210".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    zip_good.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 1234 N Firwood Lane, Cedar Hollow 90210.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&zip_scenario, &zip_good);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Pass,
+        "exact address with ZIP code and single-letter direction must pass"
+    );
+
+    let mut zip_bad_dir =
+        callcraft_core::session::Session::new(&zip_scenario, "test", started_at());
+    zip_bad_dir.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "1234 N Firwood Lane, Cedar Hollow 90210".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    zip_bad_dir.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 1234 S Firwood Lane, Cedar Hollow 90210.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&zip_scenario, &zip_bad_dir);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "wrong single-letter direction (S vs N) must fail verification"
+    );
+
+    // Unrelated words ("strapped", "nonsmoker", "begun", "When did you call?") must not pass.
     let mut fire_sub = callcraft_core::session::Session::new(&fire, "test", started_at());
     fire_sub.add_utterance(
         callcraft_core::session::Speaker::Trainee,
-        "We are strapped for time right now.".to_string(),
+        "We are strapped for time. Is there a nonsmoker there?".to_string(),
         0,
         Vec::new(),
     );
@@ -389,11 +473,20 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
         ItemStatus::Fail,
         "'strapped' must not trigger 'trapped'"
     );
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "fire_nature")
+            .expect("fire_nature")
+            .machine_result,
+        ItemStatus::Fail,
+        "'nonsmoker' must not trigger 'smoke'"
+    );
 
     let mut welfare_sub = callcraft_core::session::Session::new(&welfare, "test", started_at());
     welfare_sub.add_utterance(
         callcraft_core::session::Speaker::Trainee,
-        "Has the meeting begun?".to_string(),
+        "Has the meeting begun? When did you call?".to_string(),
         0,
         Vec::new(),
     );
@@ -407,9 +500,18 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
         ItemStatus::Fail,
         "'begun' must not trigger 'gun'"
     );
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "last_seen_checked")
+            .expect("last_seen_checked")
+            .machine_result,
+        ItemStatus::Fail,
+        "'When did you call?' must not trigger last_seen_checked"
+    );
 
-    // Empty and empty-matching regexes must never match arbitrary trainee text.
-    for pattern in ["", "(?i)(address|)", "(?i)()"] {
+    // Empty, empty-matching, zero-width, and multi-kind anchors must never auto-pass.
+    for pattern in ["", "(?i)(address|)", "(?i)()", r"\b"] {
         let mut custom = scenario();
         custom.rubric.items[0].anchors = Some(callcraft_core::scenario::Anchors {
             any_of: vec![callcraft_core::scenario::Anchor {
@@ -433,6 +535,28 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
             "pattern '{pattern}' must not auto-pass"
         );
     }
+
+    let mut multi_kind = scenario();
+    multi_kind.rubric.items[0].anchors = Some(callcraft_core::scenario::Anchors {
+        any_of: vec![callcraft_core::scenario::Anchor {
+            transcript_regex: Some("(?i)hello".to_string()),
+            event: Some("priority_marked".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let mut mk_session = callcraft_core::session::Session::new(&multi_kind, "test", started_at());
+    mk_session.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Hello.".to_string(),
+        0,
+        Vec::new(),
+    );
+    assert_eq!(
+        scoring::evaluate(&multi_kind, &mk_session).items[0].machine_result,
+        ItemStatus::Fail,
+        "multi-kind anchor must not ignore its event requirement"
+    );
 
     // Combined any_of + all_of must require all_of rather than silently ignoring it.
     let mut mixed = scenario();

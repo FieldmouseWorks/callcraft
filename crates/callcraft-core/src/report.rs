@@ -122,15 +122,19 @@ pub fn end_to_end_latencies_ms(stages: &[StageLatency]) -> Vec<u64> {
     if !voice.is_empty() {
         return voice;
     }
-    let turns: Vec<u64> = stages
+    let has_voice_substage = stages
+        .iter()
+        .any(|stage| matches!(stage.stage.as_str(), "stt" | "tts"));
+    if has_voice_substage {
+        // Failed voice turns without a completed voice_roundtrip must not
+        // report partial STT/TTS timings as end-to-end turn latency.
+        return Vec::new();
+    }
+    stages
         .iter()
         .filter(|stage| stage.stage == "turn")
         .map(|stage| stage.ms)
-        .collect();
-    if !turns.is_empty() {
-        return turns;
-    }
-    stages.iter().map(|stage| stage.ms).collect()
+        .collect()
 }
 
 pub fn build(

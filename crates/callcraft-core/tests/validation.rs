@@ -214,6 +214,43 @@ safety:
         validate_yaml(mixed_groups, false).is_err(),
         "mixing any_of and all_of must fail validation"
     );
+
+    let zero_width = empty_regex.replace("transcript_regex: \"\"", "transcript_regex: \"\\\\b\"");
+    assert!(
+        validate_yaml(&zero_width, false).is_err(),
+        "zero-width regex \\b must fail validation"
+    );
+
+    let multi_kind_anchor = r#"
+format: callcraft-scenario/v0.1
+id: multi-kind-anchor-001
+title: Multi Kind Anchor
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: "(?i)hello"
+            event: priority_marked
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(multi_kind_anchor, false).is_err(),
+        "anchor combining transcript_regex and event must fail validation"
+    );
 }
 
 #[test]

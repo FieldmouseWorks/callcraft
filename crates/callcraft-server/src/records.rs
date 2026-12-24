@@ -231,15 +231,19 @@ pub fn pilot_metrics(reports: &[Report]) -> PilotMetrics {
         if report.cost.unpriced_usage {
             unpriced_sessions += 1;
         }
-        let voice: Vec<u64> = report
+        let has_voice_stage = report
             .stages
             .iter()
-            .filter(|stage| stage.stage == "voice_roundtrip")
-            .map(|stage| stage.ms)
-            .collect();
-        if !voice.is_empty() {
+            .any(|stage| matches!(stage.stage.as_str(), "voice_roundtrip" | "stt" | "tts"));
+        if has_voice_stage {
             voice_sessions += 1;
-            voice_latencies.extend(voice);
+            voice_latencies.extend(
+                report
+                    .stages
+                    .iter()
+                    .filter(|stage| stage.stage == "voice_roundtrip")
+                    .map(|stage| stage.ms),
+            );
         } else {
             text_sessions += 1;
             text_latencies.extend(end_to_end_latencies_ms(&report.stages));
@@ -374,5 +378,33 @@ mod tests {
         assert!(validate_session_id("../etc/passwd").is_err());
         assert!(validate_session_id("short").is_err());
         assert!(validate_session_id("a1b2c3d4e5f60708").is_ok());
+    }
+
+    #[test]
+    fn failed_stt_session_does_not_contaminate_text_latency() {
+        let scenario = callcraft_core::validate::validate_yaml(
+            include_str!("../../../examples/chest-pain-001.scenario.yaml"),
+            true,
+        )
+        .expect("example")
+        .scenario;
+        let mut session =
+            callcraft_core::session::Session::new(&scenario, "api", "2026-12-23T00:00:00Z".into());
+        session.add_latency("stt".into(), 950);
+        let log = callcraft_core::to_jsonl(&session, &scenario);
+        let report = callcraft_core::report::build(
+            &scenario,
+            &session,
+            callcraft_core::scoring::evaluate(&scenario, &session),
+            &log,
+            &callcraft_core::report::RunContext::direct("sha"),
+        );
+        assert!(report.latency_ms.p50_ms.is_none());
+
+        let metrics = pilot_metrics(&[report]);
+        assert_eq!(metrics.voice_sessions, 1);
+        assert_eq!(metrics.text_sessions, 0);
+        assert!(metrics.voice_p50_latency_ms.is_none());
+        assert!(metrics.text_p50_latency_ms.is_none());
     }
 }

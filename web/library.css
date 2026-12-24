@@ -196,3 +196,12 @@
   font-size: 0.78rem;
 }
 
+.log-id {
+  font-size: 0.72rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+

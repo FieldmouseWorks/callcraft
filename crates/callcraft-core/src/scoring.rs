@@ -159,6 +159,13 @@ fn match_anchor(
     session: &Session,
     utterances: &[&Utterance],
 ) -> (bool, Vec<String>) {
+    let field_count = usize::from(anchor.transcript_regex.is_some())
+        + usize::from(anchor.utterance_pair.is_some())
+        + usize::from(anchor.event.is_some());
+    if field_count != 1 {
+        return (false, Vec::new());
+    }
+
     if let Some(pattern) = &anchor.transcript_regex {
         if pattern.trim().is_empty() {
             return (false, Vec::new());
@@ -172,7 +179,11 @@ fn match_anchor(
         let evidence = utterances
             .iter()
             .filter(|utterance| utterance.speaker == Speaker::Trainee)
-            .filter(|utterance| regex.is_match(&utterance.text))
+            .filter(|utterance| {
+                regex
+                    .find(&utterance.text)
+                    .is_some_and(|matched| !matched.as_str().is_empty())
+            })
             .map(|utterance| utterance.id.clone())
             .collect::<Vec<_>>();
         return (!evidence.is_empty(), evidence);
@@ -243,33 +254,30 @@ fn match_anchor(
 }
 
 fn value_in_utterance(value: &str, text: &str) -> bool {
-    let value_digits: String = value.chars().filter(char::is_ascii_digit).collect();
-    if value_digits.len() >= 7 {
+    if is_phone_value(value) {
+        let value_digits: String = value.chars().filter(char::is_ascii_digit).collect();
         return phone_runs(text).iter().any(|run| run == &value_digits);
     }
 
-    let all_tokens = tokens(value);
-    if all_tokens.is_empty() {
+    let expected = significant_tokens(value);
+    if expected.is_empty() {
         return false;
     }
-    let normalized = normalize(text);
+    let observed = significant_tokens(text);
+    if observed.len() < expected.len() {
+        return false;
+    }
+    observed
+        .windows(expected.len())
+        .any(|window| window == expected.as_slice())
+}
 
-    // Filter out interchangeable unit/connector filler words when checking
-    // multi-word addresses (e.g. "Apartment 4B" vs "Apt 4B"), while requiring
-    // every significant token (including single-digit house numbers and street names).
-    let significant: Vec<&String> = all_tokens
-        .iter()
-        .filter(|token| !is_filler_token(token))
-        .collect();
-    let required: Vec<&String> = if significant.is_empty() {
-        all_tokens.iter().collect()
-    } else {
-        significant
-    };
-
-    required
-        .iter()
-        .all(|token| word_regex(token).is_match(&normalized))
+fn is_phone_value(value: &str) -> bool {
+    let digits = value.chars().filter(char::is_ascii_digit).count();
+    digits >= 7
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, '-' | '.' | ' ' | '(' | ')' | '+'))
 }
 
 fn phone_runs(text: &str) -> Vec<String> {
@@ -301,40 +309,21 @@ fn phone_runs(text: &str) -> Vec<String> {
 fn is_filler_token(token: &str) -> bool {
     matches!(
         token,
-        "apt"
-            | "apartment"
-            | "unit"
-            | "suite"
-            | "ste"
-            | "bldg"
-            | "building"
-            | "the"
-            | "and"
-            | "of"
-            | "in"
-            | "at"
-            | "on"
+        "apt" | "apartment" | "unit" | "suite" | "ste" | "bldg" | "building"
     )
 }
 
-fn tokens(value: &str) -> Vec<String> {
-    value
+fn significant_tokens(value: &str) -> Vec<String> {
+    let all: Vec<String> = value
         .to_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|token| token.len() > 1 || token.chars().any(|c| c.is_ascii_digit()))
+        .filter(|token| !token.is_empty())
         .map(str::to_string)
-        .collect()
-}
-
-fn word_regex(token: &str) -> Regex {
-    Regex::new(&format!(r"\b{}\b", regex::escape(token))).expect("escaped token compiles")
-}
-
-fn normalize(text: &str) -> String {
-    let lowered = text.to_lowercase();
-    let cleaned: String = lowered
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
         .collect();
-    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    let filtered: Vec<String> = all
+        .iter()
+        .filter(|token| !is_filler_token(token))
+        .cloned()
+        .collect();
+    if filtered.is_empty() { all } else { filtered }
 }
