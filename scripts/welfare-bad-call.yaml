@@ -1,0 +1,5 @@
+scenario: welfare-check-001
+turns:
+  - text: "Nine one one, what is your concern?"
+  - text: "Where is the apartment?"
+  - text: "Okay, we will send someone later."

@@ -17,11 +17,18 @@ fn read(relative: &str) -> String {
 fn valid_fixtures_validate() {
     for relative in [
         "examples/chest-pain-001.scenario.yaml",
+        "examples/structure-fire-001.scenario.yaml",
+        "examples/welfare-check-001.scenario.yaml",
         "fixtures/valid/minimal.yaml",
     ] {
         let text = read(relative);
-        let validated = validate_yaml(&text, false).expect(relative);
+        let validated = validate_yaml(&text, true).expect(relative);
         assert!(!validated.scenario.id.is_empty());
+        assert!(
+            validated.warnings.is_empty(),
+            "{relative} should have no content-policy warnings, got {:?}",
+            validated.warnings
+        );
     }
 }
 

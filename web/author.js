@@ -584,7 +584,11 @@
 
   $("author-example").addEventListener("click", async () => {
     try {
-      const result = await api("/api/example");
+      const selectedId = $("author-example-select")?.value;
+      const endpoint = selectedId
+        ? `/api/examples/${encodeURIComponent(selectedId)}`
+        : "/api/example";
+      const result = await api(endpoint);
       await loadFromYaml(result.yaml);
     } catch (error) {
       setMeta(error.message, "bad");

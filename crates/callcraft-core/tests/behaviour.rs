@@ -69,6 +69,49 @@ fn good_call_passes_and_bad_call_fails() {
 }
 
 #[test]
+fn starter_fire_and_police_scenarios_score_good_and_bad_calls() {
+    for (scenario_path, good_path, bad_path, expected_failure) in [
+        (
+            "examples/structure-fire-001.scenario.yaml",
+            "scripts/fire-good-call.yaml",
+            "scripts/fire-bad-call.yaml",
+            "occupants_accounted",
+        ),
+        (
+            "examples/welfare-check-001.scenario.yaml",
+            "scripts/welfare-good-call.yaml",
+            "scripts/welfare-bad-call.yaml",
+            "safety_weapons_checked",
+        ),
+    ] {
+        let scenario = callcraft_core::validate::validate_yaml(&read(scenario_path), true)
+            .expect(scenario_path)
+            .scenario;
+
+        let good = run_scripted(&scenario, &script(good_path), started_at()).expect(good_path);
+        let good_eval = scoring::evaluate(&scenario, &good);
+        assert_eq!(
+            good_eval.overall,
+            ItemStatus::Pass,
+            "{scenario_path} good call failed: {:?}",
+            good_eval.critical_failures
+        );
+        assert!(good_eval.critical_failures.is_empty());
+
+        let bad = run_scripted(&scenario, &script(bad_path), started_at()).expect(bad_path);
+        let bad_eval = scoring::evaluate(&scenario, &bad);
+        assert_eq!(bad_eval.overall, ItemStatus::Fail);
+        assert!(
+            bad_eval
+                .critical_failures
+                .contains(&expected_failure.to_string()),
+            "{scenario_path} bad call missing {expected_failure}, got {:?}",
+            bad_eval.critical_failures
+        );
+    }
+}
+
+#[test]
 fn replay_produces_byte_identical_report() {
     let scenario = scenario();
     let session = run_scripted(&scenario, &script("scripts/good-call.yaml"), started_at())

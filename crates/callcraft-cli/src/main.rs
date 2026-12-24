@@ -13,8 +13,12 @@ use clap::{Parser, Subcommand};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-const GOOD_SCRIPT: &str = include_str!("../../../scripts/good-call.yaml");
-const BAD_SCRIPT: &str = include_str!("../../../scripts/bad-call.yaml");
+const CHEST_PAIN_GOOD: &str = include_str!("../../../scripts/good-call.yaml");
+const CHEST_PAIN_BAD: &str = include_str!("../../../scripts/bad-call.yaml");
+const FIRE_GOOD: &str = include_str!("../../../scripts/fire-good-call.yaml");
+const FIRE_BAD: &str = include_str!("../../../scripts/fire-bad-call.yaml");
+const WELFARE_GOOD: &str = include_str!("../../../scripts/welfare-good-call.yaml");
+const WELFARE_BAD: &str = include_str!("../../../scripts/welfare-bad-call.yaml");
 
 #[derive(Parser)]
 #[command(name = "callcraft", version, about = "Callcraft reference runner")]
@@ -146,14 +150,26 @@ fn validate_file(path: &Path, strict: bool) -> Result<()> {
     }
 }
 
+fn demo_scripts_for(scenario_id: &str) -> Result<(&'static str, &'static str)> {
+    match scenario_id {
+        "chest-pain-001" => Ok((CHEST_PAIN_GOOD, CHEST_PAIN_BAD)),
+        "structure-fire-001" => Ok((FIRE_GOOD, FIRE_BAD)),
+        "welfare-check-001" => Ok((WELFARE_GOOD, WELFARE_BAD)),
+        _ => Err(anyhow!(
+            "no built-in demo scripts for scenario '{scenario_id}'; use `callcraft sim <scenario> --script <file>` or `--interactive`"
+        )),
+    }
+}
+
 fn demo(path: &Path) -> Result<()> {
     let validated = load(path)?;
     let scenario = &validated.scenario;
+    let (good_yaml, bad_yaml) = demo_scripts_for(&scenario.id)?;
 
     let mut good_passed = false;
     let mut bad_failed = false;
 
-    for (name, yaml) in [("good-call", GOOD_SCRIPT), ("bad-call", BAD_SCRIPT)] {
+    for (name, yaml) in [("good-call", good_yaml), ("bad-call", bad_yaml)] {
         let script = session::parse_script(yaml).map_err(|error| anyhow!(error.to_string()))?;
         let session = session::run_scripted(scenario, &script, now_iso())
             .map_err(|error| anyhow!(error.to_string()))?;

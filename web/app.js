@@ -235,10 +235,37 @@ function renderEvents(events) {
   }
 }
 
+async function populateExamples() {
+  const selects = [$("example-select"), $("author-example-select")].filter(Boolean);
+  if (!selects.length) return;
+  try {
+    const data = await api("/api/examples");
+    const examples = data.examples || [];
+    const options = examples
+      .map(
+        (example) =>
+          `<option value="${escapeHtml(example.id)}">${escapeHtml(example.title)} (${escapeHtml(example.incident_type)})</option>`
+      )
+      .join("");
+    for (const select of selects) {
+      select.innerHTML = options;
+    }
+  } catch {
+    for (const select of selects) {
+      select.innerHTML = `<option value="chest-pain-001">Chest Pain — Adult, Alone at Home (medical)</option>`;
+    }
+  }
+}
+
 async function loadExample() {
+  const select = $("example-select");
+  const selectedId = select?.value;
   setStatus("Loading example...");
   try {
-    const data = await api("/api/example");
+    const endpoint = selectedId
+      ? `/api/examples/${encodeURIComponent(selectedId)}`
+      : "/api/example";
+    const data = await api(endpoint);
     scenarioInput.value = data.yaml;
     scenarioOutput.textContent = "";
     updateBrief();
@@ -681,6 +708,7 @@ window.refreshVoiceStatus = refreshVoiceStatus;
 updateBrief();
 if (token) {
   refreshVoiceStatus();
+  populateExamples();
 }
 
 if (!token) {
