@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/FieldmouseWorks/callcraft/security/advisories/new
+    about: Use GitHub's private advisory form for security issues. Never open a public issue.

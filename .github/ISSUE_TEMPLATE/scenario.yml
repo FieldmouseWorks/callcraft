@@ -1,0 +1,46 @@
+name: Example scenario proposal
+description: Propose a new synthetic, CC BY 4.0 example scenario for the public repo.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: incident_type
+    attributes:
+      label: Incident type
+      options:
+        - medical
+        - fire
+        - police
+        - other
+    validations:
+      required: true
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: Difficulty
+      options:
+        - basic
+        - intermediate
+        - advanced
+    validations:
+      required: true
+  - type: textarea
+    id: outline
+    attributes:
+      label: Scenario outline
+      description: Summarize the caller persona, key facts, and observable rubric checks.
+    validations:
+      required: true
+  - type: checkboxes
+    id: content_policy
+    attributes:
+      label: Content policy checklist
+      description: Public examples must pass `callcraft validate --strict`.
+      options:
+        - label: All people, addresses, and landmarks are synthetic.
+          required: true
+        - label: Any phone numbers are in the 555-01xx synthetic range.
+          required: true
+        - label: Contains no agency SOP text, vendor protocol wording (MPDS/ProQA/APCO), PII, CJI, or real call material.
+          required: true
+        - label: Intended to be published under CC BY 4.0.
+          required: true

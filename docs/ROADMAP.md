@@ -4,7 +4,7 @@ Living document. **Every slice PR updates this file** and links the issues it
 closes. Granular work stays in GitHub issues; this page owns direction, status,
 and the decisions that should not live only in chat.
 
-Last updated: 2026-11-15.
+Last updated: 2026-12-23.
 
 ## Product thesis
 
@@ -105,24 +105,27 @@ extraction, library search/tags, CSV, geography picker, or client polish.
 - Checksummed zip export, two-step import review, install/replace, backup and
   rollback, zip-safety caps.
 
-- Approval ledger, approved-only starts, report stamping, and bounded YAML: consolidated PR #23.
+### Release and contributor workflow
+
+- Tagged release workflow (`.github/workflows/release.yml`) building Linux,
+  macOS, and Windows CLI binaries, the Windows desktop shell, `cargo-tree.txt`,
+  and `SHA256SUMS.txt`.
+- Structured GitHub issue templates (bug report, synthetic scenario proposal,
+  feature/adapter proposal) enforcing the content-policy boundary.
 
 ## Next
 
 Ordered, not dated.
 
-1. **Finish the approval slice** (#14) and merge the pack stack.
-2. **Pack management**: create/rename packs, agency profile (name, visibility,
-   license, owner), multi-pack Save target.
-3. **Bulk ingestion**: CSV templates for facts, rubric items, and geography;
+1. **Bulk ingestion**: CSV templates for facts, rubric items, and geography;
    scenario migration from other instances. No SOP content in the public repo.
-4. **Geography packs**: local CSV/YAML geography, placeholders/references, an
+2. **Geography packs**: local CSV/YAML geography, placeholders/references, an
    authoring picker. Real geography stays in private packs.
-5. **Discovery**: search/tags/status filters in the library.
-6. **SOP extraction (gated)**: only after the pilot proves authoring time.
+3. **Discovery**: search/tags/status filters in the library.
+4. **SOP extraction (gated)**: only after the pilot proves authoring time.
    Paraphrased rubric suggestions with page/section citations, accepted one at
    a time, draft by default, local-first, never vendor-owned protocol text.
-7. **Pilot hardening**: Windows installer/signing, native file dialog, backup
+5. **Pilot hardening**: Windows installer/signing, native file dialog, backup
    restore drill, pilot measurements.
 
 Deferred until there is a real commons: pack signing and a shared registry.
@@ -156,6 +159,7 @@ becomes a product. All must hold:
 | 2026-11-15 | Untrusted YAML parses under explicit event, depth, alias, and size budgets | `validate.rs` |
 | 2026-11-16 | Pilot instrument before more content features; approvals and packs stop here for now | Advisor review |
 | 2026-11-16 | Review stack collapsed to foundation, client, and packs branches | PRs #21–#23 |
+| 2026-12-23 | `baseline` ruleset updated (no `review-settled` or `CODEOWNERS` block; Conary OIDC attestation in `ci.yml`); tagged releases ship binaries + `cargo-tree.txt` | `#24`, `.github/workflows/release.yml` |
 
 ## Keeping this current
 

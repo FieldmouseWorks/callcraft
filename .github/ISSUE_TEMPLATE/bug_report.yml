@@ -1,0 +1,32 @@
+name: Bug report
+description: Report broken behavior in the validator, runner, server, UI, or desktop shell.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What went wrong, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `cargo run -p callcraft-cli -- ...`
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "OS (Windows 11 / Ubuntu 24.04 / macOS), Rust version, browser or desktop shell"
+  - type: checkboxes
+    id: content_policy
+    attributes:
+      label: Content policy check
+      options:
+        - label: This report contains no agency SOPs, real call audio/transcripts, PII, or CJI.
+          required: true
