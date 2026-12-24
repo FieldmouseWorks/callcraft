@@ -74,8 +74,11 @@
     }
     const costSuffix = metrics.unpriced_sessions ? ` (${metrics.unpriced_sessions} unpriced)` : "";
     parts.push(`avg cost $${Number(metrics.avg_cost_usd || 0).toFixed(4)}${costSuffix}`);
-    if (metrics.p50_latency_ms !== null && metrics.p50_latency_ms !== undefined) {
-      parts.push(`p50 ${metrics.p50_latency_ms} ms`);
+    if (metrics.voice_p50_latency_ms !== null && metrics.voice_p50_latency_ms !== undefined) {
+      parts.push(`voice p50 ${metrics.voice_p50_latency_ms} ms (${metrics.voice_sessions} voice)`);
+    }
+    if (metrics.text_p50_latency_ms !== null && metrics.text_p50_latency_ms !== undefined) {
+      parts.push(`text p50 ${metrics.text_p50_latency_ms} ms (${metrics.text_sessions} text)`);
     }
     metricsEl.textContent = `Pilot metrics: ${parts.join(" · ")}`;
     metricsEl.hidden = false;
@@ -103,6 +106,9 @@
         const costText = rec.unpriced_usage
           ? `$${Number(rec.total_usd || 0).toFixed(4)}+`
           : `$${Number(rec.total_usd || 0).toFixed(4)}`;
+        const blindAction = rec.has_blind_grade
+          ? ""
+          : `<button type="button" class="secondary" data-record-blind="${escapeHtml(rec.session_id)}">Blind grade</button>`;
         return `
           <div class="library-row record-row">
             <div class="library-main">
@@ -110,7 +116,7 @@
               <span class="meta">${trainee} · ${escapeHtml(formatTime(rec.started_at))} · ${statusBadge}${overrides} · ${costText} · ${escapeHtml(agreement)}</span>
             </div>
             <div class="library-actions">
-              <button type="button" class="secondary" data-record-blind="${escapeHtml(rec.session_id)}">${rec.has_blind_grade ? "Re-grade blind" : "Blind grade"}</button>
+              ${blindAction}
               <button type="button" class="secondary" data-record-open="${escapeHtml(rec.session_id)}">Open debrief</button>
               <button type="button" class="ghost" data-record-delete="${escapeHtml(rec.session_id)}">Delete</button>
             </div>
@@ -121,8 +127,10 @@
   }
 
   async function openBlindSessionById(sessionId) {
+    const startGen = window.getSessionGeneration ? window.getSessionGeneration() : 0;
     try {
       const data = await api(`/api/records/${encodeURIComponent(sessionId)}/blind`);
+      if (window.getSessionGeneration && window.getSessionGeneration() !== startGen) return;
       if (window.openBlindReview) {
         window.openBlindReview(data.blind);
       }
@@ -132,8 +140,10 @@
   }
 
   async function openSavedRecord(sessionId) {
+    const startGen = window.getSessionGeneration ? window.getSessionGeneration() : 0;
     try {
       const data = await api(`/api/records/${encodeURIComponent(sessionId)}`);
+      if (window.getSessionGeneration && window.getSessionGeneration() !== startGen) return;
       if (window.openReviewFromReport) {
         window.openReviewFromReport(data.report);
       }
@@ -152,7 +162,13 @@
     }
   }
 
-  async function submitOverride(sessionId, itemId, result, existingEvidence = []) {
+  async function submitOverride(
+    sessionId,
+    itemId,
+    result,
+    existingEvidence = [],
+    availableIds = []
+  ) {
     const by = window.prompt("Reviewer name / initials for this override:", "Trainer");
     if (!by || !by.trim()) return null;
     const note = window.prompt("Observable rationale for override (required):", "");
@@ -161,8 +177,11 @@
     }
     let evidence = [];
     if (result === "pass" && existingEvidence.length === 0) {
+      const hint = availableIds.length
+        ? `\nAvailable IDs in this transcript: ${availableIds.join(", ")}`
+        : "";
       const raw = window.prompt(
-        "Observable evidence IDs from this transcript/events (comma-separated, e.g. u5 or event:priority_marked):",
+        `Observable evidence IDs from this transcript/events (comma-separated):${hint}`,
         ""
       );
       if (!raw || !raw.trim()) {
@@ -260,6 +279,7 @@
         });
       }
       errorEl.hidden = true;
+      const submitGen = window.getSessionGeneration ? window.getSessionGeneration() : 0;
       try {
         const data = await api(
           `/api/records/${encodeURIComponent(blindData.session_id)}/blind-grade`,
@@ -270,8 +290,10 @@
           }
         );
         await refreshRecords();
+        if (window.getSessionGeneration && window.getSessionGeneration() !== submitGen) return;
         onComplete(data.report);
       } catch (error) {
+        if (window.getSessionGeneration && window.getSessionGeneration() !== submitGen) return;
         errorEl.textContent = error.message;
         errorEl.hidden = false;
       }

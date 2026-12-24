@@ -166,6 +166,54 @@ safety:
         validate_yaml(&empty_event, false).is_err(),
         "empty event anchor must fail validation"
     );
+
+    let matches_empty_alt = empty_regex.replace(
+        "transcript_regex: \"\"",
+        "transcript_regex: \"(?i)(address|)\"",
+    );
+    assert!(
+        validate_yaml(&matches_empty_alt, false).is_err(),
+        "regex matching empty text (?i)(address|) must fail validation"
+    );
+
+    let matches_empty_group =
+        empty_regex.replace("transcript_regex: \"\"", "transcript_regex: \"(?i)()\"");
+    assert!(
+        validate_yaml(&matches_empty_group, false).is_err(),
+        "regex matching empty text (?i)() must fail validation"
+    );
+
+    let mixed_groups = r#"
+format: callcraft-scenario/v0.1
+id: mixed-groups-001
+title: Mixed Anchor Groups
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: "(?i)address"
+        all_of:
+          - event: priority_marked
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(mixed_groups, false).is_err(),
+        "mixing any_of and all_of must fail validation"
+    );
 }
 
 #[test]

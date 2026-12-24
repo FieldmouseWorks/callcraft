@@ -13,7 +13,9 @@ use base64::Engine;
 use crate::AppState;
 use crate::auth::{TokenQuery, auth_guard, error_response};
 use crate::cost;
-use crate::handlers::sessions::{produce_turn, record_latency, record_stt_cost, record_tts_cost};
+use crate::handlers::sessions::{
+    produce_turn_locked, record_latency, record_stt_cost, record_tts_cost, session_turn_lock,
+};
 use crate::providers;
 use crate::speech;
 
@@ -75,6 +77,12 @@ pub(crate) async fn voice_turn(
         );
     }
 
+    let turn_lock = match session_turn_lock(&state, &id) {
+        Ok(lock) => lock,
+        Err(response) => return *response,
+    };
+    let _turn_guard = turn_lock.lock().await;
+
     {
         let sessions = state.sessions.lock().expect("sessions lock");
         let Some(stored) = sessions.get(&id) else {
@@ -106,7 +114,7 @@ pub(crate) async fn voice_turn(
     }
 
     let turn_started = Instant::now();
-    let outcome = match produce_turn(&state, &id, &transcript).await {
+    let outcome = match produce_turn_locked(&state, &id, &transcript).await {
         Ok(outcome) => outcome,
         Err(response) => return *response,
     };

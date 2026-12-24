@@ -148,6 +148,7 @@ and are applied only when the operator checks **Accept imported approvals**.
 
 ## Deferred
 
-- Event evidence timestamps and a two-window observer split.
+- Two-window observer split (single-screen hideable observer marks and event
+  evidence timestamps are implemented).
 - Merge, CSV import, SOP extraction, search/tags, geography picker.
 - Pack signing, a shared registry, and cloud sync.

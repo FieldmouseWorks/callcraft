@@ -225,6 +225,8 @@ fn start_session(
                 started: Instant::now(),
                 finished: false,
                 final_report: None,
+                saved: false,
+                save_error: None,
                 caller_failures: 0,
                 caller_disabled: false,
                 turn_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -335,26 +337,26 @@ fn speaker_label(speaker: Speaker) -> &'static str {
     }
 }
 
-/// Resolve one trainee utterance, optionally through the LLM decision adapter,
-/// then apply it under a short lock. The model never writes caller text; it
-/// selects fact ids, and rendering happens here from the fact base.
-pub(crate) async fn produce_turn(
+pub(crate) fn session_turn_lock(
+    state: &AppState,
+    id: &str,
+) -> Result<Arc<tokio::sync::Mutex<()>>, Box<Response>> {
+    let sessions = state.sessions.lock().expect("sessions lock");
+    let Some(stored) = sessions.get(id) else {
+        return Err(Box::new(error_response(
+            StatusCode::NOT_FOUND,
+            "session not found",
+        )));
+    };
+    Ok(stored.turn_lock.clone())
+}
+
+/// Resolve one trainee utterance while the caller already holds `turn_lock`.
+pub(crate) async fn produce_turn_locked(
     state: &AppState,
     id: &str,
     text: &str,
 ) -> Result<TurnOutcome, Box<Response>> {
-    let turn_lock = {
-        let sessions = state.sessions.lock().expect("sessions lock");
-        let Some(stored) = sessions.get(id) else {
-            return Err(Box::new(error_response(
-                StatusCode::NOT_FOUND,
-                "session not found",
-            )));
-        };
-        stored.turn_lock.clone()
-    };
-    let _turn_guard = turn_lock.lock().await;
-
     let (scenario, transcript, events, disclosed, elapsed_s, caller_disabled) = {
         let sessions = state.sessions.lock().expect("sessions lock");
         let Some(stored) = sessions.get(id) else {
@@ -567,8 +569,14 @@ pub(crate) async fn turn(
         return error_response(StatusCode::BAD_REQUEST, "text is empty");
     }
 
+    let turn_lock = match session_turn_lock(&state, &id) {
+        Ok(lock) => lock,
+        Err(response) => return *response,
+    };
+    let _turn_guard = turn_lock.lock().await;
+
     let started = Instant::now();
-    let outcome = match produce_turn(&state, &id, text).await {
+    let outcome = match produce_turn_locked(&state, &id, text).await {
         Ok(outcome) => outcome,
         Err(response) => return *response,
     };
@@ -631,7 +639,13 @@ pub(crate) async fn finish(
         return response;
     }
 
-    let (report, already_finished): (Report, bool) = {
+    let turn_lock = match session_turn_lock(&state, &id) {
+        Ok(lock) => lock,
+        Err(response) => return *response,
+    };
+    let _turn_guard = turn_lock.lock().await;
+
+    let (report, already_finished, prior_save_error): (Report, bool, Option<String>) = {
         let mut sessions = state.sessions.lock().expect("sessions lock");
         let Some(stored) = sessions.get_mut(&id) else {
             return error_response(StatusCode::NOT_FOUND, "session not found");
@@ -640,7 +654,7 @@ pub(crate) async fn finish(
         if stored.finished
             && let Some(existing) = stored.final_report.clone()
         {
-            (existing, true)
+            (existing, true, stored.save_error.clone())
         } else {
             stored.finished = true;
             let evaluation = callcraft_core::scoring::evaluate(&stored.scenario, &stored.session);
@@ -653,22 +667,37 @@ pub(crate) async fn finish(
                 &stored.run_context,
             );
             stored.final_report = Some(built.clone());
-            (built, false)
+            (built, false, None)
         }
     };
 
     if already_finished {
-        let latest = state.records.load(&report.session_id).unwrap_or(report);
-        return Json(json!({
-            "ok": true,
-            "report": latest,
-            "saved": true,
-            "save_error": null,
-        }))
-        .into_response();
+        return match state.records.load(&report.session_id) {
+            Ok(latest) => Json(json!({
+                "ok": true,
+                "report": latest,
+                "saved": true,
+                "save_error": null,
+            }))
+            .into_response(),
+            Err(load_err) => Json(json!({
+                "ok": true,
+                "report": report,
+                "saved": false,
+                "save_error": prior_save_error.unwrap_or(load_err),
+            }))
+            .into_response(),
+        };
     }
 
     let save_error = state.records.save(&report).err();
+    {
+        let mut sessions = state.sessions.lock().expect("sessions lock");
+        if let Some(stored) = sessions.get_mut(&id) {
+            stored.saved = save_error.is_none();
+            stored.save_error = save_error.clone();
+        }
+    }
 
     Json(json!({
         "ok": true,

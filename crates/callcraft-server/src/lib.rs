@@ -81,6 +81,8 @@ struct StoredSession {
     started: Instant,
     finished: bool,
     final_report: Option<callcraft_core::report::Report>,
+    saved: bool,
+    save_error: Option<String>,
     caller_failures: u32,
     caller_disabled: bool,
     turn_lock: Arc<tokio::sync::Mutex<()>>,
@@ -180,6 +182,7 @@ pub fn start_with_stores(
     let actual_port = listener.local_addr()?.port();
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| anyhow::anyhow!("http client: {error}"))?;
     let state = AppState {

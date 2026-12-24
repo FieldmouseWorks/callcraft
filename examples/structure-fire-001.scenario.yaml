@@ -133,7 +133,7 @@ rubric:
       critical: true
       anchors:
         any_of:
-          - transcript_regex: '(?i)(everyone out|anyone (still )?inside|trapped|evacuated|occupants)'
+          - transcript_regex: '(?i)\b(everyone out|anyone (still )?inside|trapped|evacuated|occupants)\b'
       evidence_required: true
 
     - id: hazards_checked
@@ -141,7 +141,7 @@ rubric:
       critical: false
       anchors:
         any_of:
-          - transcript_regex: '(?i)(hazard|propane|gas|fuel|chemical|tank|explosive)'
+          - transcript_regex: '(?i)\b(hazards?|propane|gas|fuel|chemicals?|tanks?|explosives?)\b'
       evidence_required: true
 
     - id: evacuation_instruction
@@ -150,7 +150,7 @@ rubric:
       anchors:
         any_of:
           - event: evacuation_instruction_delivered
-          - transcript_regex: '(?i)(do not go back|stay outside|stay away|safe distance)'
+          - transcript_regex: '(?i)\b(do not go back|stay outside|stay away|safe distance)\b'
       evidence_required: true
       human_review: required
 

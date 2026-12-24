@@ -331,8 +331,14 @@
       el("div", { class: "anchor-head" }, [
         el("span", { class: "field-label", text: "Anchor group" }),
         selectInput(["any_of", "all_of"], group, (value) => {
+          const previous = container.dataset.group;
+          if (previous && previous !== value) {
+            item.anchors[value] = [...(item.anchors[value] || []), ...(item.anchors[previous] || [])];
+            item.anchors[previous] = [];
+          }
           container.dataset.group = value;
           renderAnchors(item, container);
+          scheduleValidate();
         }),
         add,
       ])

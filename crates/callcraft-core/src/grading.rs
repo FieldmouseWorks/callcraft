@@ -126,10 +126,8 @@ pub fn apply_override(report: &mut Report, mut entry: HumanOverride) -> Result<(
     item.result = entry.result;
     item.overridden_by = Some(entry.by.clone());
 
-    report
-        .evaluation
-        .human_overrides
-        .retain(|existing| existing.item_id != entry.item_id);
+    // Keep human_overrides as an append-only audit trail so prior overrides
+    // and their cited evidence retain full provenance.
     report.evaluation.human_overrides.push(entry);
 
     report.evaluation.critical_failures = report

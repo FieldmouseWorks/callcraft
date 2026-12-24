@@ -113,32 +113,44 @@ fn evaluate_item(
         return (false, Vec::new());
     };
 
+    let mut groups_evaluated = 0usize;
+    let mut passed = true;
+    let mut evidence = Vec::new();
+
     if !anchors.any_of.is_empty() {
-        let mut passed = false;
-        let mut evidence = Vec::new();
+        groups_evaluated += 1;
+        let mut any_passed = false;
         for anchor in &anchors.any_of {
             let (ok, mut found) = match_anchor(anchor, scenario, session, utterances);
-            passed |= ok;
+            any_passed |= ok;
             evidence.append(&mut found);
         }
-        return (passed, evidence);
+        passed &= any_passed;
     }
 
     if !anchors.all_of.is_empty() {
-        let mut passed = true;
-        let mut evidence = Vec::new();
+        groups_evaluated += 1;
+        let mut all_passed = true;
         for anchor in &anchors.all_of {
             let (ok, mut found) = match_anchor(anchor, scenario, session, utterances);
-            passed &= ok;
+            all_passed &= ok;
             evidence.append(&mut found);
         }
-        return (passed, evidence);
+        passed &= all_passed;
     }
 
-    match anchors.direct_anchor() {
-        Some(anchor) => match_anchor(&anchor, scenario, session, utterances),
-        None => (false, Vec::new()),
+    if let Some(anchor) = anchors.direct_anchor() {
+        groups_evaluated += 1;
+        let (ok, mut found) = match_anchor(&anchor, scenario, session, utterances);
+        passed &= ok;
+        evidence.append(&mut found);
     }
+
+    if groups_evaluated == 0 {
+        return (false, Vec::new());
+    }
+
+    (passed, evidence)
 }
 
 fn match_anchor(
@@ -154,6 +166,9 @@ fn match_anchor(
         let Ok(regex) = Regex::new(pattern) else {
             return (false, Vec::new());
         };
+        if regex.is_match("") {
+            return (false, Vec::new());
+        }
         let evidence = utterances
             .iter()
             .filter(|utterance| utterance.speaker == Speaker::Trainee)
@@ -230,8 +245,7 @@ fn match_anchor(
 fn value_in_utterance(value: &str, text: &str) -> bool {
     let value_digits: String = value.chars().filter(char::is_ascii_digit).collect();
     if value_digits.len() >= 7 {
-        let text_digits: String = text.chars().filter(char::is_ascii_digit).collect();
-        return text_digits.contains(&value_digits);
+        return phone_runs(text).iter().any(|run| run == &value_digits);
     }
 
     let all_tokens = tokens(value);
@@ -240,35 +254,74 @@ fn value_in_utterance(value: &str, text: &str) -> bool {
     }
     let normalized = normalize(text);
 
-    // Every numeric or unit token (e.g. "309", "4b", "1234") must match verbatim
-    // so wrong house or apartment numbers cannot pass verification.
-    let (numeric_tokens, word_tokens): (Vec<&String>, Vec<&String>) = all_tokens
+    // Filter out interchangeable unit/connector filler words when checking
+    // multi-word addresses (e.g. "Apartment 4B" vs "Apt 4B"), while requiring
+    // every significant token (including single-digit house numbers and street names).
+    let significant: Vec<&String> = all_tokens
         .iter()
-        .partition(|token| token.chars().any(|ch| ch.is_ascii_digit()));
+        .filter(|token| !is_filler_token(token))
+        .collect();
+    let required: Vec<&String> = if significant.is_empty() {
+        all_tokens.iter().collect()
+    } else {
+        significant
+    };
 
-    if !numeric_tokens
+    required
         .iter()
         .all(|token| word_regex(token).is_match(&normalized))
-    {
-        return false;
-    }
+}
 
-    if word_tokens.is_empty() {
-        return !numeric_tokens.is_empty();
-    }
+fn phone_runs(text: &str) -> Vec<String> {
+    let mut runs = Vec::new();
+    let mut current = String::new();
+    let mut in_run = false;
 
-    let word_hits = word_tokens
-        .iter()
-        .filter(|token| word_regex(token).is_match(&normalized))
-        .count();
-    word_hits >= 2.min(word_tokens.len())
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            current.push(ch);
+            in_run = true;
+        } else if in_run && matches!(ch, '-' | '.' | ' ' | '(' | ')') {
+            // Allow standard phone separators inside a candidate phone run.
+        } else if in_run {
+            if current.len() >= 7 {
+                runs.push(std::mem::take(&mut current));
+            } else {
+                current.clear();
+            }
+            in_run = false;
+        }
+    }
+    if in_run && current.len() >= 7 {
+        runs.push(current);
+    }
+    runs
+}
+
+fn is_filler_token(token: &str) -> bool {
+    matches!(
+        token,
+        "apt"
+            | "apartment"
+            | "unit"
+            | "suite"
+            | "ste"
+            | "bldg"
+            | "building"
+            | "the"
+            | "and"
+            | "of"
+            | "in"
+            | "at"
+            | "on"
+    )
 }
 
 fn tokens(value: &str) -> Vec<String> {
     value
         .to_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|token| token.len() > 1)
+        .filter(|token| token.len() > 1 || token.chars().any(|c| c.is_ascii_digit()))
         .map(str::to_string)
         .collect()
 }

@@ -160,7 +160,11 @@ function appendLogRow(kind, text, time, utteranceId) {
   if (utteranceId) row.dataset.utteranceId = utteranceId;
   const timeEl = document.createElement("span");
   timeEl.className = "log-time";
-  timeEl.textContent = time || "";
+  timeEl.textContent = utteranceId
+    ? time
+      ? `${time} · ${utteranceId}`
+      : utteranceId
+    : time || "";
   const speaker = document.createElement("span");
   speaker.className = "log-speaker";
   speaker.textContent = kind === "trainee" ? "Trainee" : kind === "caller" ? "Caller" : "Note";
@@ -427,8 +431,10 @@ async function toggleRecording() {
   const targetSessionId = sessionId;
   recorderStarting = true;
   recordingAborted = false;
+  let acquiredStream = null;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    acquiredStream = stream;
     recorderStarting = false;
     if (myGen !== sessionGeneration || targetSessionId !== sessionId || finished || recordingAborted) {
       stream.getTracks().forEach((track) => track.stop());
@@ -464,7 +470,14 @@ async function toggleRecording() {
     voiceMeta.className = "meta warn";
   } catch (error) {
     recorderStarting = false;
+    if (acquiredStream) {
+      acquiredStream.getTracks().forEach((track) => track.stop());
+      activeStreams.delete(acquiredStream);
+    }
+    recorder = null;
     if (myGen !== sessionGeneration) return;
+    recordButton.classList.remove("recording");
+    recordButton.textContent = "Record turn";
     voiceMeta.textContent = `microphone: ${error.name}: ${error.message}`;
     voiceMeta.className = "meta bad";
   }
@@ -726,7 +739,7 @@ function renderScorecard(data) {
     </div>
     <div class="sheet-head">
       <h3>Debrief</h3>
-      <button id="open-blind-grade" class="secondary" type="button" ${disablePersist}>${data.blind_grade ? "Re-grade blind" : "Blind grade"}</button>
+      ${data.blind_grade ? '<span class="meta">Blind grade recorded</span>' : `<button id="open-blind-grade" class="secondary" type="button" ${disablePersist}>Blind grade</button>`}
     </div>
     <table>
       <thead><tr><th>Result</th><th>Item</th><th>Evidence</th><th>Override</th></tr></thead>
@@ -760,14 +773,19 @@ scorecard.addEventListener("click", async (event) => {
     const item = (report.evaluation?.items || []).find(
       (entry) => entry.id === overrideButton.dataset.overrideItem
     );
+    const availableIds = [
+      ...(report.transcript || []).map((u) => u.id),
+      ...(report.events || []).map((name) => `event:${name}`),
+    ];
     try {
       const updated = await window.submitRecordOverride(
         targetId,
         overrideButton.dataset.overrideItem,
         overrideButton.dataset.overrideResult,
-        item?.evidence || []
+        item?.evidence || [],
+        availableIds
       );
-      if (updated && myGen === sessionGeneration && sessionId === targetId) {
+      if (updated && myGen === sessionGeneration && report?.session_id === targetId) {
         report = updated;
         renderScorecard(updated);
         setSessionStatus(
@@ -909,6 +927,7 @@ $("toggle-observer")?.addEventListener("click", () => {
 window.refreshVoiceStatus = refreshVoiceStatus;
 window.openReviewFromReport = openReviewFromReport;
 window.openBlindReview = openBlindReview;
+window.getSessionGeneration = () => sessionGeneration;
 
 updateBrief();
 if (token) {

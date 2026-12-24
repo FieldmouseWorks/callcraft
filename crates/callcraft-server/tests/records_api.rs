@@ -93,6 +93,15 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         }
     }
 
+    // Add a spoken-word callback readback (u9) that numeric matching misses,
+    // giving genuine observable evidence for the human override test below.
+    client
+        .post(format!("{base}/api/sessions/{live_id}/turns"))
+        .header("X-Callcraft-Token", token)
+        .json(&json!({"text": "Got it, five five five zero one four two, right?"}))
+        .send()
+        .expect("spoken callback turn");
+
     let ev_res: Value = client
         .post(format!("{base}/api/sessions/{live_id}/events"))
         .header("X-Callcraft-Token", token)
@@ -167,7 +176,7 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         .expect("bad override");
     assert_eq!(bad_override.status(), reqwest::StatusCode::BAD_REQUEST);
 
-    // Positive override citing valid transcript evidence + note succeeds.
+    // Positive override citing valid transcript evidence (u9 spoken callback) succeeds.
     let overridden: Value = client
         .post(format!("{base}/api/records/{record_id}/override"))
         .header("X-Callcraft-Token", token)
@@ -175,8 +184,8 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
             "item_id": "callback_verified",
             "result": "pass",
             "by": "Sgt. Lin",
-            "evidence": ["u7"],
-            "note": "Trainee read back callback number in u7"
+            "evidence": ["u9"],
+            "note": "Trainee confirmed 555-0142 in spoken words in u9"
         }))
         .send()
         .expect("override")
@@ -233,6 +242,18 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         json!(true)
     );
 
+    // Re-submitting blind grade after reveal is rejected (409 Conflict).
+    let regrade = client
+        .post(format!("{base}/api/records/{record_id}/blind-grade"))
+        .header("X-Callcraft-Token", token)
+        .json(&json!({
+            "grader": "Capt. Okafor",
+            "items": blind_items,
+        }))
+        .send()
+        .expect("regrade attempt");
+    assert_eq!(regrade.status(), reqwest::StatusCode::CONFLICT);
+
     // Repeated finish on the live session id must be idempotent and preserve overrides & blind grade.
     let repeated_finish: Value = client
         .post(format!("{base}/api/sessions/{live_id}/finish"))
@@ -241,6 +262,7 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         .expect("repeat finish")
         .json()
         .expect("repeat finish JSON");
+    assert_eq!(repeated_finish["saved"], json!(true));
     assert_eq!(
         repeated_finish["report"]["evaluation"]["human_overrides"]
             .as_array()
@@ -253,7 +275,7 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         "Capt. Okafor"
     );
 
-    // Listing now reveals overall score and aggregate pilot metrics.
+    // Listing now reveals overall score and separate voice/text latency metrics.
     let metrics_listing: Value = client
         .get(format!("{base}/api/records"))
         .header("X-Callcraft-Token", token)
@@ -266,6 +288,10 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         metrics_listing["metrics"]["blind_graded_sessions"],
         json!(1)
     );
+    assert_eq!(metrics_listing["metrics"]["voice_sessions"], json!(0));
+    assert_eq!(metrics_listing["metrics"]["text_sessions"], json!(1));
+    assert!(metrics_listing["metrics"]["voice_p50_latency_ms"].is_null());
+    assert!(metrics_listing["metrics"]["text_p50_latency_ms"].is_u64());
     assert_eq!(
         metrics_listing["metrics"]["overall_agreement_rate"],
         json!(1.0)
@@ -289,6 +315,16 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         .send()
         .expect("delete record");
     assert!(deleted.status().is_success());
+
+    // After deletion, repeating finish must report saved: false instead of falsely claiming saved.
+    let after_delete_finish: Value = client
+        .post(format!("{base}/api/sessions/{live_id}/finish"))
+        .header("X-Callcraft-Token", token)
+        .send()
+        .expect("repeat finish after delete")
+        .json()
+        .expect("repeat finish after delete JSON");
+    assert_eq!(after_delete_finish["saved"], json!(false));
 
     let after = client
         .get(format!("{base}/api/records/{record_id}"))

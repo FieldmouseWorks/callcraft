@@ -85,9 +85,12 @@ is never written to the config file or a report.
 
 - Local providers are the public-safety default; cloud endpoints are explicit
   opt-in.
-- Non-loopback provider endpoints must use HTTPS. Plaintext HTTP is accepted for
-  loopback and private-network addresses; `CALLCRAFT_ALLOW_INSECURE_ADAPTERS=1`
-  is the explicit escape hatch for unusual deployments.
+- Non-loopback provider endpoints must use HTTPS. Plaintext HTTP is only
+  accepted automatically for loopback (`localhost`, `127.0.0.1`, `::1`);
+  private-network or remote plaintext HTTP requires setting
+  `CALLCRAFT_ALLOW_INSECURE_ADAPTERS=1` explicitly.
+- Provider HTTP requests disable automatic redirects so API keys and transport
+  guarantees cannot be redirected to another origin or downgraded.
 - API keys are bound to the configured provider origin. A stored key is never
   sent to a request-supplied base URL that differs from its stored origin.
 - Local-only presets (`ollama`, `llama-cpp`, `lm-studio`, `vllm`, `whisper-cpp`,

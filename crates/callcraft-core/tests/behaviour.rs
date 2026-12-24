@@ -286,35 +286,203 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
         "wrong street/apartment number must not pass verification"
     );
 
-    // Empty transcript_regex must never match arbitrary trainee text.
-    let mut custom = scenario();
-    custom.rubric.items[0].anchors = Some(callcraft_core::scenario::Anchors {
+    // Wrong street name (Maple Lane instead of Firwood Lane) and extra phone digit must fail.
+    let chest = scenario();
+    let mut wrong_street = callcraft_core::session::Session::new(&chest, "test", started_at());
+    wrong_street.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "1234 Firwood Lane, Cedar Hollow".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    wrong_street.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 1234 Maple Lane, Cedar Hollow.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    wrong_street.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "555-0142".to_string(),
+        2_000,
+        vec!["callback".to_string()],
+    );
+    wrong_street.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 555-01429.".to_string(),
+        3_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&chest, &wrong_street);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "wrong street name must fail verification"
+    );
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "callback_verified")
+            .expect("callback_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "extra phone digit must fail verification"
+    );
+
+    // Single-digit house number mismatch must fail verification.
+    let mut single_digit = chest.clone();
+    single_digit
+        .facts
+        .iter_mut()
+        .find(|f| f.id == "address")
+        .expect("address fact")
+        .value = callcraft_core::scenario::FactValue::Text("7 Oak Street".to_string());
+    let mut sd_session = callcraft_core::session::Session::new(&single_digit, "test", started_at());
+    sd_session.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "7 Oak Street".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    sd_session.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Got it, 9 Oak Street.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&single_digit, &sd_session);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "wrong single-digit house number must fail verification"
+    );
+
+    // Unrelated substring words ("strapped", "begun") must not satisfy critical fire/police checks.
+    let fire = callcraft_core::validate::validate_yaml(
+        &read("examples/structure-fire-001.scenario.yaml"),
+        true,
+    )
+    .expect("fire validates")
+    .scenario;
+    let mut fire_sub = callcraft_core::session::Session::new(&fire, "test", started_at());
+    fire_sub.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "We are strapped for time right now.".to_string(),
+        0,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&fire, &fire_sub);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "occupants_accounted")
+            .expect("occupants_accounted")
+            .machine_result,
+        ItemStatus::Fail,
+        "'strapped' must not trigger 'trapped'"
+    );
+
+    let mut welfare_sub = callcraft_core::session::Session::new(&welfare, "test", started_at());
+    welfare_sub.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Has the meeting begun?".to_string(),
+        0,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&welfare, &welfare_sub);
+    assert_eq!(
+        eval.items
+            .iter()
+            .find(|i| i.id == "safety_weapons_checked")
+            .expect("safety_weapons_checked")
+            .machine_result,
+        ItemStatus::Fail,
+        "'begun' must not trigger 'gun'"
+    );
+
+    // Empty and empty-matching regexes must never match arbitrary trainee text.
+    for pattern in ["", "(?i)(address|)", "(?i)()"] {
+        let mut custom = scenario();
+        custom.rubric.items[0].anchors = Some(callcraft_core::scenario::Anchors {
+            any_of: vec![callcraft_core::scenario::Anchor {
+                transcript_regex: Some(pattern.to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut hello_session =
+            callcraft_core::session::Session::new(&custom, "test", started_at());
+        hello_session.add_utterance(
+            callcraft_core::session::Speaker::Trainee,
+            "Hello.".to_string(),
+            0,
+            Vec::new(),
+        );
+        let eval = scoring::evaluate(&custom, &hello_session);
+        assert_eq!(
+            eval.items[0].machine_result,
+            ItemStatus::Fail,
+            "pattern '{pattern}' must not auto-pass"
+        );
+    }
+
+    // Combined any_of + all_of must require all_of rather than silently ignoring it.
+    let mut mixed = scenario();
+    mixed.rubric.items[0].anchors = Some(callcraft_core::scenario::Anchors {
         any_of: vec![callcraft_core::scenario::Anchor {
-            transcript_regex: Some(String::new()),
+            transcript_regex: Some("(?i)hello".to_string()),
+            ..Default::default()
+        }],
+        all_of: vec![callcraft_core::scenario::Anchor {
+            event: Some("priority_marked".to_string()),
             ..Default::default()
         }],
         ..Default::default()
     });
-    let mut hello_session = callcraft_core::session::Session::new(&custom, "test", started_at());
-    hello_session.add_utterance(
+    let mut mixed_session = callcraft_core::session::Session::new(&mixed, "test", started_at());
+    mixed_session.add_utterance(
         callcraft_core::session::Speaker::Trainee,
         "Hello.".to_string(),
         0,
         Vec::new(),
     );
-    let eval = scoring::evaluate(&custom, &hello_session);
-    assert_eq!(eval.items[0].machine_result, ItemStatus::Fail);
+    let eval = scoring::evaluate(&mixed, &mixed_session);
+    assert_eq!(
+        eval.items[0].machine_result,
+        ItemStatus::Fail,
+        "missing all_of anchor must not be ignored when any_of matches"
+    );
 }
 
 #[test]
 fn human_override_requires_observable_evidence_and_preserves_machine_result() {
     let scenario = scenario();
-    let bad = run_scripted(&scenario, &script("scripts/bad-call.yaml"), started_at())
-        .expect("bad script runs");
-    let eval = scoring::evaluate(&scenario, &bad);
-    let log = to_jsonl(&bad, &scenario);
+    let mut session = callcraft_core::session::Session::new(&scenario, "test", started_at());
+    session.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "555-0142".to_string(),
+        0,
+        vec!["callback".to_string()],
+    );
+    // Spoken-out digits missed by numeric digit matcher, observable in transcript as u2.
+    session.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Got it, five five five zero one four two, correct?".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&scenario, &session);
+    let log = to_jsonl(&session, &scenario);
     let context = report::RunContext::direct("test-sha");
-    let mut built = report::build(&scenario, &bad, eval, &log, &context);
+    let mut built = report::build(&scenario, &session, eval, &log, &context);
     assert_eq!(built.evaluation.overall, ItemStatus::Fail);
 
     // Positive override without observable evidence is rejected.
@@ -349,7 +517,7 @@ fn human_override_requires_observable_evidence_and_preserves_machine_result() {
         .is_err()
     );
 
-    // Positive override citing a real transcript utterance + observation note succeeds.
+    // Positive override citing the supporting spoken-digit utterance u2 succeeds.
     callcraft_core::apply_override(
         &mut built,
         callcraft_core::HumanOverride {
@@ -357,8 +525,8 @@ fn human_override_requires_observable_evidence_and_preserves_machine_result() {
             result: ItemStatus::Pass,
             by: "Sgt. Rivera".to_string(),
             at: "2026-12-23T20:00:00Z".to_string(),
-            evidence: vec!["u7".to_string()],
-            note: Some("Trainee confirmed callback in u7 after ASR dropped hyphen".to_string()),
+            evidence: vec!["u2".to_string()],
+            note: Some("Trainee confirmed 555-0142 using spoken words in u2".to_string()),
         },
     )
     .expect("override applies");
@@ -372,7 +540,7 @@ fn human_override_requires_observable_evidence_and_preserves_machine_result() {
     assert_eq!(item.result, ItemStatus::Pass);
     assert_eq!(item.machine_result, ItemStatus::Fail);
     assert_eq!(item.overridden_by.as_deref(), Some("Sgt. Rivera"));
-    assert!(item.evidence.contains(&"u7".to_string()));
+    assert!(item.evidence.contains(&"u2".to_string()));
     assert!(
         !built
             .evaluation

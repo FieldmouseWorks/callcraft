@@ -43,12 +43,15 @@ pub struct RecordSummary {
 #[derive(Debug, Clone, Serialize)]
 pub struct PilotMetrics {
     pub total_sessions: usize,
+    pub voice_sessions: usize,
+    pub text_sessions: usize,
     pub blind_graded_sessions: usize,
     pub overall_agreement_rate: Option<f64>,
     pub critical_all_agree: Option<bool>,
     pub avg_cost_usd: f64,
     pub unpriced_sessions: usize,
-    pub p50_latency_ms: Option<u64>,
+    pub voice_p50_latency_ms: Option<u64>,
+    pub text_p50_latency_ms: Option<u64>,
 }
 
 impl RecordStore {
@@ -211,6 +214,8 @@ pub fn summarize(report: &Report) -> RecordSummary {
 
 pub fn pilot_metrics(reports: &[Report]) -> PilotMetrics {
     let total_sessions = reports.len();
+    let mut voice_sessions = 0usize;
+    let mut text_sessions = 0usize;
     let mut blind_graded_sessions = 0usize;
     let mut total_comparable = 0usize;
     let mut total_agreed = 0usize;
@@ -218,14 +223,27 @@ pub fn pilot_metrics(reports: &[Report]) -> PilotMetrics {
     let mut any_critical_compared = false;
     let mut total_cost = 0.0f64;
     let mut unpriced_sessions = 0usize;
-    let mut latencies = Vec::new();
+    let mut voice_latencies = Vec::new();
+    let mut text_latencies = Vec::new();
 
     for report in reports {
         total_cost += report.cost.total_usd;
         if report.cost.unpriced_usage {
             unpriced_sessions += 1;
         }
-        latencies.extend(end_to_end_latencies_ms(&report.stages));
+        let voice: Vec<u64> = report
+            .stages
+            .iter()
+            .filter(|stage| stage.stage == "voice_roundtrip")
+            .map(|stage| stage.ms)
+            .collect();
+        if !voice.is_empty() {
+            voice_sessions += 1;
+            voice_latencies.extend(voice);
+        } else {
+            text_sessions += 1;
+            text_latencies.extend(end_to_end_latencies_ms(&report.stages));
+        }
         if let Some(agreement) = &report.agreement {
             blind_graded_sessions += 1;
             total_comparable += agreement.comparable_items;
@@ -247,23 +265,28 @@ pub fn pilot_metrics(reports: &[Report]) -> PilotMetrics {
     } else {
         0.0
     };
-    latencies.sort_unstable();
-    let p50_latency_ms = if latencies.is_empty() {
-        None
-    } else {
-        let index = ((latencies.len() - 1) as f64 * 0.50).round() as usize;
-        latencies.get(index).copied()
-    };
 
     PilotMetrics {
         total_sessions,
+        voice_sessions,
+        text_sessions,
         blind_graded_sessions,
         overall_agreement_rate,
         critical_all_agree: any_critical_compared.then_some(all_critical_agree),
         avg_cost_usd,
         unpriced_sessions,
-        p50_latency_ms,
+        voice_p50_latency_ms: median_ms(&mut voice_latencies),
+        text_p50_latency_ms: median_ms(&mut text_latencies),
     }
+}
+
+fn median_ms(values: &mut [u64]) -> Option<u64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_unstable();
+    let index = ((values.len() - 1) as f64 * 0.50).round() as usize;
+    values.get(index).copied()
 }
 
 pub fn validate_session_id(id: &str) -> Result<(), String> {

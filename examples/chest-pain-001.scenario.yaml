@@ -145,7 +145,7 @@ rubric:
       critical: true
       anchors:
         any_of:
-          - transcript_regex: '(?i)(breath|breathe)'
+          - transcript_regex: '(?i)\b(breath|breathe|breathing)\b'
       evidence_required: true
 
     - id: consciousness_check
@@ -153,7 +153,7 @@ rubric:
       critical: true
       anchors:
         any_of:
-          - transcript_regex: '(?i)(conscious|awake|alert|pass(ed)? out)'
+          - transcript_regex: '(?i)\b(conscious|awake|alert|pass(ed)? out)\b'
       evidence_required: true
 
     - id: pre_arrival_instructions

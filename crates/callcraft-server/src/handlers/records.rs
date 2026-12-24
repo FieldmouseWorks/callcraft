@@ -35,6 +35,8 @@ pub(crate) struct BlindGradePayload {
 fn map_record_error(error: &str) -> StatusCode {
     if error.contains("not found") {
         StatusCode::NOT_FOUND
+    } else if error.contains("already has a recorded blind grade") {
+        StatusCode::CONFLICT
     } else if error.contains("record write")
         || error.contains("record create")
         || error.contains("record replace")
@@ -191,6 +193,12 @@ pub(crate) async fn blind_grade(
     };
 
     match state.records.update(&session_id, |report| {
+        if report.blind_grade.is_some() {
+            return Err(
+                "session already has a recorded blind grade; initial pilot measurements are immutable"
+                    .to_string(),
+            );
+        }
         let agreement = compute_agreement(&report.evaluation, &blind)?;
         report.blind_grade = Some(blind);
         report.agreement = Some(agreement);

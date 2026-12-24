@@ -357,3 +357,56 @@ fn keyring_reports_false_when_init_fails() {
         .expect("providers JSON");
     assert_eq!(listing["keyring"], json!(false));
 }
+
+#[test]
+fn provider_client_does_not_follow_redirects() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let target_hit = Arc::new(AtomicBool::new(false));
+    let target_flag = target_hit.clone();
+    let target_port = spawn(Router::new().route(
+        "/v1/messages",
+        post(move || {
+            target_flag.store(true, Ordering::SeqCst);
+            anthropic_decision()
+        }),
+    ));
+    let redirect_port = spawn(Router::new().route(
+        "/v1/messages",
+        post(move || async move {
+            (
+                axum::http::StatusCode::TEMPORARY_REDIRECT,
+                [(
+                    axum::http::header::LOCATION,
+                    format!("http://127.0.0.1:{target_port}/v1/messages"),
+                )],
+            )
+        }),
+    ));
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = SettingsStore::with_path(dir.path().join("adapters.json"), false);
+    let (port, _handle) = start_server("test-token", store);
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::blocking::Client::new();
+
+    let response: Value = client
+        .post(format!("{base}/api/providers/test"))
+        .header("X-Callcraft-Token", "test-token")
+        .json(&json!({
+            "provider_id": "anthropic",
+            "base_url": format!("http://127.0.0.1:{redirect_port}"),
+            "model": "claude-test",
+            "api_key": "secret-must-not-redirect"
+        }))
+        .send()
+        .expect("redirect test")
+        .json()
+        .expect("redirect JSON");
+    assert_eq!(response["ok"], json!(false));
+    assert!(
+        !target_hit.load(Ordering::SeqCst),
+        "provider HTTP client must not follow redirects"
+    );
+}

@@ -132,6 +132,17 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
         if !item_ids.insert(item.id.clone()) {
             problems.push(format!("duplicate rubric item id '{}'", item.id));
         }
+        if let Some(anchors) = &item.anchors {
+            let group_count = usize::from(!anchors.any_of.is_empty())
+                + usize::from(!anchors.all_of.is_empty())
+                + usize::from(anchors.direct_anchor().is_some());
+            if group_count > 1 {
+                problems.push(format!(
+                    "rubric item '{}' mixes multiple anchor groups (use only one of any_of, all_of, or a direct anchor)",
+                    item.id
+                ));
+            }
+        }
         let all_anchors = item
             .anchors
             .as_ref()
@@ -161,11 +172,18 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
                         "rubric item '{}': transcript_regex must not be empty",
                         item.id
                     ));
-                } else if let Err(err) = Regex::new(pattern) {
-                    problems.push(format!(
-                        "rubric item '{}': invalid transcript_regex: {err}",
-                        item.id
-                    ));
+                } else {
+                    match Regex::new(pattern) {
+                        Err(err) => problems.push(format!(
+                            "rubric item '{}': invalid transcript_regex: {err}",
+                            item.id
+                        )),
+                        Ok(regex) if regex.is_match("") => problems.push(format!(
+                            "rubric item '{}': transcript_regex must not match empty text",
+                            item.id
+                        )),
+                        Ok(_) => {}
+                    }
                 }
             }
             if let Some(event_name) = &anchor.event
