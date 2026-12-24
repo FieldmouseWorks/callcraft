@@ -239,6 +239,17 @@ safety:
         "zero-width alternative \\b([a-z0-9]+|) must fail validation"
     );
 
+    for assertion in ["\\\\<", "\\\\>", "\\\\b{start}", "\\\\b{end-half}"] {
+        let candidate = empty_regex.replace(
+            "transcript_regex: \"\"",
+            &format!("transcript_regex: \"{assertion}\""),
+        );
+        assert!(
+            validate_yaml(&candidate, false).is_err(),
+            "standalone assertion {assertion} must fail validation"
+        );
+    }
+
     let multi_kind_anchor = r#"
 format: callcraft-scenario/v0.1
 id: multi-kind-anchor-001

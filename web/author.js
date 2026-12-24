@@ -361,8 +361,15 @@
 
   function phraseToBoundaryPattern(phrase) {
     const escaped = escapeRegexLiteral(phrase);
-    const startWord = /^[\p{L}\p{N}_]/u.test(phrase);
-    const endWord = /[\p{L}\p{N}_]$/u.test(phrase);
+    // Match Rust regex's Unicode \w definition (including combining marks).
+    const startWord =
+      /^[\p{Alphabetic}\p{Mark}\p{Decimal_Number}\p{Connector_Punctuation}\p{Join_Control}]/u.test(
+        phrase
+      );
+    const endWord =
+      /[\p{Alphabetic}\p{Mark}\p{Decimal_Number}\p{Connector_Punctuation}\p{Join_Control}]$/u.test(
+        phrase
+      );
     return `${startWord ? "\\b" : ""}${escaped}${endWord ? "\\b" : ""}`;
   }
 

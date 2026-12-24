@@ -257,7 +257,7 @@ fn strip_zero_width_assertions(pattern: &str) -> String {
         if ch == '\\' {
             if i + 1 < chars.len() {
                 let next = chars[i + 1];
-                if class_depth == 0 && matches!(next, 'b' | 'B' | 'A' | 'z') {
+                if class_depth == 0 && matches!(next, 'b' | 'B' | 'A' | 'z' | '<' | '>') {
                     i += 2;
                     // Handle Unicode boundary syntax like \b{start}, \b{end-half}.
                     if next == 'b' && i < chars.len() && chars[i] == '{' {
