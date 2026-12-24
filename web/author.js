@@ -362,19 +362,40 @@
     return `(?i)(${phrases.map(escapeRegexLiteral).join("|")})`;
   }
 
+  // Only classify a regex as a plain phrase list when it parses into literal
+  // phrases whose recompilation produces the exact original pattern.
   function regexToPhrases(pattern) {
     if (!pattern) return [];
-    const match = String(pattern).match(/^\(\?i\)\(([^()]+)\)$/);
-    if (!match) return null;
-    const parts = match[1].split("|");
-    const unescaped = [];
-    for (const part of parts) {
-      if (!part) return null;
-      // Reject regex metacharacters unless explicitly backslash-escaped.
-      if (/(^|[^\\])[.*+?^${}[\]]/.test(part)) return null;
-      unescaped.push(part.replace(/\\([.*+?^${}()|[\]\\])/g, "$1"));
+    const text = String(pattern);
+    if (!text.startsWith("(?i)(") || !text.endsWith(")")) return null;
+    const inner = text.slice(5, -1);
+    if (!inner) return null;
+
+    const phrases = [];
+    let current = "";
+    for (let i = 0; i < inner.length; i += 1) {
+      const ch = inner[i];
+      if (ch === "\\") {
+        if (i + 1 >= inner.length) return null;
+        const next = inner[i + 1];
+        if (!/[.*+?^${}()|[\]\\]/.test(next)) return null;
+        current += next;
+        i += 1;
+      } else if (ch === "|") {
+        if (!current) return null;
+        phrases.push(current);
+        current = "";
+      } else if (/[.*+?^${}()[\],]/.test(ch)) {
+        return null;
+      } else {
+        current += ch;
+      }
     }
-    return unescaped;
+    if (!current) return null;
+    phrases.push(current);
+
+    if (phrasesToRegex(phrases.join("\n")) !== text) return null;
+    return phrases;
   }
 
   function anchorRow(anchor, index, item, container, group) {

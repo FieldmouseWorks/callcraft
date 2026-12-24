@@ -30,8 +30,9 @@ what remains is running the 30-day pilot and capturing stopwatch authoring notes
 - [x] Real provider cost accounting instead of hardcoded `$0.00`.
 - [x] Live stage-latency measurement in reports.
 - [x] Persisted local session records with a trainee label or pseudonym.
-- [x] Event evidence timestamps and a hideable observer margin, so event items
-  are not self-attested on the trainee screen.
+- [x] Event evidence timestamps and a single-screen hideable observer margin
+  (a trainer-only two-window observer split remains tracked as a follow-up to
+  prevent trainee self-attestation on shared screens).
 - [x] A trainer-safe phrase-list anchor editor; raw regex moves to an advanced
   path.
 - [ ] Authoring stopwatch notes in the pilot log.
@@ -140,8 +141,9 @@ extraction, library search/tags, CSV, geography picker, or client polish.
 - Provider cost estimation (`cost.rs`) for remote LLM/STT/TTS providers plus
   live `caller_llm`, `stt`, `turn`, and `tts` stage latencies in reports.
 - Timestamped event evidence (`event_records`) linking Debrief chips to log
-  rows, hideable observer marks in live sessions, and trainer-safe phrase-list
-  anchor editing in Author (with raw regex under Advanced regex).
+  rows, a single-screen hideable observer margin in live sessions, and
+  trainer-safe phrase-list anchor editing in Author (with raw regex under
+  Advanced regex).
 
 ## Next
 

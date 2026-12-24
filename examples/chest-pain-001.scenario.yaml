@@ -121,7 +121,6 @@ rubric:
       critical: true
       anchors:
         any_of:
-          - transcript_regex: '(?i)(confirm|verify|read back).{0,60}(address|location)'
           - utterance_pair: [caller_address, trainee_address_repeat]
       evidence_required: true
 
@@ -130,7 +129,6 @@ rubric:
       critical: true
       anchors:
         any_of:
-          - transcript_regex: '(?i)(confirm|verify|read back).{0,40}(number|phone)'
           - utterance_pair: [caller_callback, trainee_callback_repeat]
       evidence_required: true
 

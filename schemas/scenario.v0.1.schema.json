@@ -111,18 +111,18 @@
       "properties": {
         "any_of": { "type": "array", "items": { "$ref": "#/$defs/anchor" } },
         "all_of": { "type": "array", "items": { "$ref": "#/$defs/anchor" } },
-        "transcript_regex": { "type": "string" },
+        "transcript_regex": { "type": "string", "minLength": 1 },
         "utterance_pair": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
-        "event": { "type": "string" }
+        "event": { "type": "string", "minLength": 1 }
       }
     },
     "anchor": {
       "type": "object",
       "minProperties": 1,
       "properties": {
-        "transcript_regex": { "type": "string" },
+        "transcript_regex": { "type": "string", "minLength": 1 },
         "utterance_pair": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
-        "event": { "type": "string" }
+        "event": { "type": "string", "minLength": 1 }
       }
     }
   },

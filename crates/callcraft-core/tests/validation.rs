@@ -124,6 +124,48 @@ safety:
         validate_yaml(empty_any_of, false).is_err(),
         "anchors: {{ any_of: [] }} must fail validation"
     );
+
+    let empty_regex = r#"
+format: callcraft-scenario/v0.1
+id: empty-regex-001
+title: Empty Regex Anchor
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: ""
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(empty_regex, false).is_err(),
+        "empty transcript_regex must fail validation"
+    );
+
+    let blank_regex = empty_regex.replace("transcript_regex: \"\"", "transcript_regex: \"   \"");
+    assert!(
+        validate_yaml(&blank_regex, false).is_err(),
+        "whitespace-only transcript_regex must fail validation"
+    );
+
+    let empty_event = empty_regex.replace("transcript_regex: \"\"", "event: \"\"");
+    assert!(
+        validate_yaml(&empty_event, false).is_err(),
+        "empty event anchor must fail validation"
+    );
 }
 
 #[test]

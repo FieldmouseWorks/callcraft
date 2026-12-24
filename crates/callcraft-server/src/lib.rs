@@ -80,6 +80,7 @@ struct StoredSession {
     engine: CallerEngine,
     started: Instant,
     finished: bool,
+    final_report: Option<callcraft_core::report::Report>,
     caller_failures: u32,
     caller_disabled: bool,
     turn_lock: Arc<tokio::sync::Mutex<()>>,
@@ -142,7 +143,7 @@ pub fn start_with_adapters_and_store(
 }
 
 /// Start with explicit adapters, settings storage, and pack storage. Tests use
-/// this to keep agency packs out of the real user data directory.
+/// this to keep agency packs and session records out of the real user data directory.
 pub fn start_with_adapters_store_and_packs(
     port: u16,
     token: String,
@@ -151,15 +152,17 @@ pub fn start_with_adapters_store_and_packs(
     settings: providers::SettingsStore,
     packs: packs::PackStore,
 ) -> anyhow::Result<(u16, std::thread::JoinHandle<()>)> {
-    start_with_stores(
-        port,
-        token,
-        speech,
-        caller,
-        settings,
-        packs,
-        records::RecordStore::from_env(),
-    )
+    let records = match std::env::var("CALLCRAFT_SESSIONS_DIR") {
+        Ok(dir) => records::RecordStore::with_dir(std::path::PathBuf::from(dir)),
+        Err(_) => records::RecordStore::with_dir(
+            packs
+                .root_dir()
+                .parent()
+                .unwrap_or_else(|| packs.root_dir())
+                .join("sessions"),
+        ),
+    };
+    start_with_stores(port, token, speech, caller, settings, packs, records)
 }
 
 /// Start with explicit adapters, settings, packs, and session record storage.
@@ -315,6 +318,10 @@ fn app(state: AppState) -> Router {
         .route(
             "/api/records/{session_id}",
             get(handlers::records::get_record).delete(handlers::records::delete_record),
+        )
+        .route(
+            "/api/records/{session_id}/blind",
+            get(handlers::records::get_blind_record),
         )
         .route(
             "/api/records/{session_id}/override",

@@ -227,27 +227,144 @@ fn utterance_pair_enforces_second_element_in_scoring() {
 }
 
 #[test]
-fn human_override_updates_result_without_polluting_machine_result() {
+fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
+    for path in [
+        "examples/chest-pain-001.scenario.yaml",
+        "examples/structure-fire-001.scenario.yaml",
+        "examples/welfare-check-001.scenario.yaml",
+    ] {
+        let sc = callcraft_core::validate::validate_yaml(&read(path), true)
+            .expect(path)
+            .scenario;
+        let mut session = callcraft_core::session::Session::new(&sc, "test", started_at());
+        session.add_utterance(
+            callcraft_core::session::Speaker::Trainee,
+            "I cannot confirm the address or phone number right now.".to_string(),
+            0,
+            Vec::new(),
+        );
+        let eval = scoring::evaluate(&sc, &session);
+        for id in ["address_verified", "callback_verified"] {
+            let item = eval.items.iter().find(|i| i.id == id).expect(id);
+            assert_eq!(
+                item.machine_result,
+                ItemStatus::Fail,
+                "{path} {id} must not pass on a negation statement before disclosure"
+            );
+        }
+    }
+
+    // Wrong street and apartment number must fail verification even when street name matches.
+    let welfare = callcraft_core::validate::validate_yaml(
+        &read("examples/welfare-check-001.scenario.yaml"),
+        true,
+    )
+    .expect("welfare validates")
+    .scenario;
+    let mut session = callcraft_core::session::Session::new(&welfare, "test", started_at());
+    session.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "309 Birchwood Court, Apartment 4B, Meadowview".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    session.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "999 Birchwood Court, Apartment 3A?".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&welfare, &session);
+    let addr = eval
+        .items
+        .iter()
+        .find(|item| item.id == "address_verified")
+        .expect("address_verified");
+    assert_eq!(
+        addr.machine_result,
+        ItemStatus::Fail,
+        "wrong street/apartment number must not pass verification"
+    );
+
+    // Empty transcript_regex must never match arbitrary trainee text.
+    let mut custom = scenario();
+    custom.rubric.items[0].anchors = Some(callcraft_core::scenario::Anchors {
+        any_of: vec![callcraft_core::scenario::Anchor {
+            transcript_regex: Some(String::new()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let mut hello_session = callcraft_core::session::Session::new(&custom, "test", started_at());
+    hello_session.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Hello.".to_string(),
+        0,
+        Vec::new(),
+    );
+    let eval = scoring::evaluate(&custom, &hello_session);
+    assert_eq!(eval.items[0].machine_result, ItemStatus::Fail);
+}
+
+#[test]
+fn human_override_requires_observable_evidence_and_preserves_machine_result() {
     let scenario = scenario();
     let bad = run_scripted(&scenario, &script("scripts/bad-call.yaml"), started_at())
         .expect("bad script runs");
-    let mut eval = scoring::evaluate(&scenario, &bad);
-    assert_eq!(eval.overall, ItemStatus::Fail);
+    let eval = scoring::evaluate(&scenario, &bad);
+    let log = to_jsonl(&bad, &scenario);
+    let context = report::RunContext::direct("test-sha");
+    let mut built = report::build(&scenario, &bad, eval, &log, &context);
+    assert_eq!(built.evaluation.overall, ItemStatus::Fail);
 
-    // Override a failing critical item to Pass; machine_result must remain Fail.
+    // Positive override without observable evidence is rejected.
+    assert!(
+        callcraft_core::apply_override(
+            &mut built,
+            callcraft_core::HumanOverride {
+                item_id: "callback_verified".to_string(),
+                result: ItemStatus::Pass,
+                by: "Sgt. Rivera".to_string(),
+                at: "2026-12-23T20:00:00Z".to_string(),
+                evidence: Vec::new(),
+                note: Some("Attempt without evidence".to_string()),
+            },
+        )
+        .is_err()
+    );
+
+    // Unknown utterance id is rejected.
+    assert!(
+        callcraft_core::apply_override(
+            &mut built,
+            callcraft_core::HumanOverride {
+                item_id: "callback_verified".to_string(),
+                result: ItemStatus::Pass,
+                by: "Sgt. Rivera".to_string(),
+                at: "2026-12-23T20:00:00Z".to_string(),
+                evidence: vec!["u999".to_string()],
+                note: Some("Cites nonexistent utterance".to_string()),
+            },
+        )
+        .is_err()
+    );
+
+    // Positive override citing a real transcript utterance + observation note succeeds.
     callcraft_core::apply_override(
-        &mut eval,
+        &mut built,
         callcraft_core::HumanOverride {
             item_id: "callback_verified".to_string(),
             result: ItemStatus::Pass,
             by: "Sgt. Rivera".to_string(),
             at: "2026-12-23T20:00:00Z".to_string(),
-            note: Some("Verified verbally on side channel".to_string()),
+            evidence: vec!["u7".to_string()],
+            note: Some("Trainee confirmed callback in u7 after ASR dropped hyphen".to_string()),
         },
     )
     .expect("override applies");
 
-    let item = eval
+    let item = built
+        .evaluation
         .items
         .iter()
         .find(|item| item.id == "callback_verified")
@@ -255,23 +372,26 @@ fn human_override_updates_result_without_polluting_machine_result() {
     assert_eq!(item.result, ItemStatus::Pass);
     assert_eq!(item.machine_result, ItemStatus::Fail);
     assert_eq!(item.overridden_by.as_deref(), Some("Sgt. Rivera"));
+    assert!(item.evidence.contains(&"u7".to_string()));
     assert!(
-        !eval
+        !built
+            .evaluation
             .critical_failures
             .contains(&"callback_verified".to_string())
     );
-    assert_eq!(eval.human_overrides.len(), 1);
+    assert_eq!(built.evaluation.human_overrides.len(), 1);
 
-    // Invalid override inputs are rejected.
+    // Invalid override target status is rejected.
     assert!(
         callcraft_core::apply_override(
-            &mut eval,
+            &mut built,
             callcraft_core::HumanOverride {
                 item_id: "callback_verified".to_string(),
                 result: ItemStatus::NeedsHuman,
                 by: "Trainer".to_string(),
                 at: "2026-12-23T20:00:00Z".to_string(),
-                note: None,
+                evidence: Vec::new(),
+                note: Some("invalid status".to_string()),
             },
         )
         .is_err()
@@ -279,11 +399,26 @@ fn human_override_updates_result_without_polluting_machine_result() {
 }
 
 #[test]
-fn blind_grading_computes_agreement_and_critical_parity() {
+fn blind_grading_computes_agreement_and_rejects_partial_grades() {
     let scenario = scenario();
     let good = run_scripted(&scenario, &script("scripts/good-call.yaml"), started_at())
         .expect("good script runs");
     let eval = scoring::evaluate(&scenario, &good);
+
+    // Partial blind grade covering only one noncritical item must be rejected.
+    let partial = callcraft_core::BlindGrade {
+        grader: "Training Officer".to_string(),
+        graded_at: "2026-12-23T20:10:00Z".to_string(),
+        items: vec![callcraft_core::BlindItemGrade {
+            item_id: "stay_on_line".to_string(),
+            result: ItemStatus::Pass,
+            note: None,
+        }],
+    };
+    assert!(
+        callcraft_core::compute_agreement(&eval, &partial).is_err(),
+        "partial blind grades must be rejected"
+    );
 
     // Agree on every item.
     let all_agree = callcraft_core::BlindGrade {
@@ -317,14 +452,47 @@ fn blind_grading_computes_agreement_and_critical_parity() {
 }
 
 #[test]
-fn event_timestamps_survive_jsonl_replay() {
+fn event_timestamps_cost_and_counters_survive_jsonl_replay() {
     let scenario = scenario();
     let mut session = callcraft_core::session::Session::new(&scenario, "api", started_at());
     session.add_event_at("protocol_card_delivered".to_string(), 42_500);
+    session.cost.add_stt(0.012);
+    session.cost.add_llm(0.0045);
+    session.cost.add_tts(0.008);
+    session.cost.mark_unpriced();
+    session.drift_rejections = 2;
+    session.adapter_failures = 1;
+    session.add_latency("stt".to_string(), 600);
+    session.add_latency("turn".to_string(), 600);
+    session.add_latency("tts".to_string(), 600);
+    session.add_latency("voice_roundtrip".to_string(), 1_800);
+
     let log = to_jsonl(&session, &scenario);
+    let context = report::RunContext::direct("test-sha");
+    let first = report::to_json(&report::build(
+        &scenario,
+        &session,
+        scoring::evaluate(&scenario, &session),
+        &log,
+        &context,
+    ));
+
     let replayed = replay(&log).expect("replays");
     let events: Vec<_> = replayed.recorded_events().collect();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].name, "protocol_card_delivered");
     assert_eq!(events[0].t_ms, 42_500);
+    assert_eq!(replayed.drift_rejections, 2);
+    assert_eq!(replayed.adapter_failures, 1);
+    assert!(replayed.cost.unpriced_usage);
+
+    let built_replay = report::build(
+        &scenario,
+        &replayed,
+        scoring::evaluate(&scenario, &replayed),
+        &log,
+        &context,
+    );
+    assert_eq!(built_replay.latency_ms.p50_ms, Some(1_800));
+    assert_eq!(first, report::to_json(&built_replay));
 }

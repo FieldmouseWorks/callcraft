@@ -85,6 +85,7 @@ pub(crate) async fn voice_turn(
         }
     }
 
+    let roundtrip_started = Instant::now();
     let stt_started = Instant::now();
     let stt_result = speech::transcribe(&state.http, &stt_config, &mime, &body).await;
     record_latency(&state, &id, "stt", stt_started.elapsed().as_millis() as u64);
@@ -145,6 +146,13 @@ pub(crate) async fn voice_turn(
             }
         }
     }
+
+    record_latency(
+        &state,
+        &id,
+        "voice_roundtrip",
+        roundtrip_started.elapsed().as_millis() as u64,
+    );
 
     Json(payload).into_response()
 }

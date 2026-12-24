@@ -2,50 +2,70 @@
 //!
 //! Local inference providers and loopback endpoints carry $0.00 API cost.
 //! Remote cloud providers compute USD estimates from published list rates
-//! using token/character/audio volume so pilot reports replace hardcoded zero.
+//! using token/character/audio volume. Unrecognized remote endpoints set
+//! `unpriced = true` rather than silently claiming $0.00.
 
 use crate::providers::CallerConfig;
 use crate::speech::{SttConfig, TtsConfig};
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CostEstimate {
+    pub usd: f64,
+    pub unpriced: bool,
+}
+
 /// Estimate USD cost for one caller LLM decision turn.
-///
-/// Uses UTF-8 character counts (approximating ~4 chars/token) against
-/// conservative per-million-token list rates for remote providers.
 pub(crate) fn estimate_llm_cost_usd(
     config: &CallerConfig,
     input_chars: usize,
     output_chars: usize,
-) -> f64 {
+) -> CostEstimate {
     let provider_id = config.provider_id.as_deref().unwrap_or_default();
-    if is_local_provider(provider_id) {
-        return 0.0;
+    if is_local_endpoint(&config.base_url) && is_local_provider(provider_id) {
+        return CostEstimate {
+            usd: 0.0,
+            unpriced: false,
+        };
     }
     let (input_per_m, output_per_m) = llm_rates_per_million(provider_id, &config.model);
     if input_per_m == 0.0 && output_per_m == 0.0 {
-        return 0.0;
+        let remote = !is_local_endpoint(&config.base_url);
+        return CostEstimate {
+            usd: 0.0,
+            unpriced: remote,
+        };
     }
     let input_tokens = (input_chars as f64 / 4.0).max(1.0);
     let output_tokens = (output_chars as f64 / 4.0).max(1.0);
-    round_usd((input_tokens * input_per_m + output_tokens * output_per_m) / 1_000_000.0)
+    CostEstimate {
+        usd: round_usd((input_tokens * input_per_m + output_tokens * output_per_m) / 1_000_000.0),
+        unpriced: false,
+    }
 }
 
 /// Estimate USD cost for one speech-to-text transcription turn.
-///
-/// Audio duration is approximated from encoded byte size (~12 KB/s for compressed
-/// webm/opus voice, minimum 2 seconds) when the provider does not return duration.
-pub(crate) fn estimate_stt_cost_usd(config: &SttConfig, audio_bytes: usize) -> f64 {
+pub(crate) fn estimate_stt_cost_usd(config: &SttConfig, audio_bytes: usize) -> CostEstimate {
     let provider_id = config.provider_id.as_deref().unwrap_or_default();
     let per_minute = match provider_id {
         "openai" => 0.006,
         "deepgram" => 0.0043,
-        _ => return 0.0,
+        "elevenlabs" => 0.0067,
+        _ => {
+            return CostEstimate {
+                usd: 0.0,
+                unpriced: !is_local_endpoint(&config.base_url),
+            };
+        }
     };
     let seconds = (audio_bytes as f64 / 12_000.0).max(2.0);
-    round_usd((seconds / 60.0) * per_minute)
+    CostEstimate {
+        usd: round_usd((seconds / 60.0) * per_minute),
+        unpriced: false,
+    }
 }
 
 /// Estimate USD cost for one text-to-speech synthesis turn.
-pub(crate) fn estimate_tts_cost_usd(config: &TtsConfig, text: &str) -> f64 {
+pub(crate) fn estimate_tts_cost_usd(config: &TtsConfig, text: &str) -> CostEstimate {
     let provider_id = config.provider_id.as_deref().unwrap_or_default();
     let per_million_chars = match provider_id {
         "openai" => {
@@ -56,10 +76,18 @@ pub(crate) fn estimate_tts_cost_usd(config: &TtsConfig, text: &str) -> f64 {
             }
         }
         "elevenlabs" => 180.0,
-        _ => return 0.0,
+        _ => {
+            return CostEstimate {
+                usd: 0.0,
+                unpriced: !is_local_endpoint(&config.base_url),
+            };
+        }
     };
     let chars = text.chars().count() as f64;
-    round_usd((chars / 1_000_000.0) * per_million_chars)
+    CostEstimate {
+        usd: round_usd((chars / 1_000_000.0) * per_million_chars),
+        unpriced: false,
+    }
 }
 
 fn is_local_provider(provider_id: &str) -> bool {
@@ -67,6 +95,20 @@ fn is_local_provider(provider_id: &str) -> bool {
         provider_id,
         "" | "ollama" | "llama-cpp" | "lm-studio" | "vllm" | "openai-compatible"
     )
+}
+
+fn is_local_endpoint(base_url: &str) -> bool {
+    let Ok(url) = url::Url::parse(base_url) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+        Ok(addr) => addr.is_loopback(),
+        Err(_) => false,
+    }
 }
 
 fn llm_rates_per_million(provider_id: &str, model: &str) -> (f64, f64) {
@@ -103,7 +145,7 @@ mod tests {
     use crate::providers::ProviderKind;
 
     #[test]
-    fn local_providers_cost_zero_and_remote_providers_meter_usage() {
+    fn distinguishes_local_metered_and_remote_unpriced_providers() {
         let local = CallerConfig {
             provider_id: Some("ollama".to_string()),
             kind: Some(ProviderKind::OpenAiCompatible),
@@ -111,7 +153,22 @@ mod tests {
             model: "llama3".to_string(),
             api_key: None,
         };
-        assert_eq!(estimate_llm_cost_usd(&local, 2_000, 200), 0.0);
+        assert_eq!(
+            estimate_llm_cost_usd(&local, 2_000, 200),
+            CostEstimate {
+                usd: 0.0,
+                unpriced: false
+            }
+        );
+
+        let remote_custom = CallerConfig {
+            provider_id: Some("openai-compatible".to_string()),
+            kind: Some(ProviderKind::OpenAiCompatible),
+            base_url: "https://gateway.example.org".to_string(),
+            model: "custom".to_string(),
+            api_key: None,
+        };
+        assert!(estimate_llm_cost_usd(&remote_custom, 2_000, 200).unpriced);
 
         let openai = CallerConfig {
             provider_id: Some("openai".to_string()),
@@ -120,17 +177,19 @@ mod tests {
             model: "gpt-4o-mini".to_string(),
             api_key: Some("k".to_string()),
         };
-        assert!(estimate_llm_cost_usd(&openai, 4_000, 400) > 0.0);
+        let openai_est = estimate_llm_cost_usd(&openai, 4_000, 400);
+        assert!(openai_est.usd > 0.0 && !openai_est.unpriced);
 
-        let stt = SttConfig {
-            provider_id: Some("openai".to_string()),
-            api: crate::speech::SttApi::OpenAiCompatible,
-            base_url: "https://api.openai.com".to_string(),
-            model: "whisper-1".to_string(),
+        let elevenlabs_stt = SttConfig {
+            provider_id: Some("elevenlabs".to_string()),
+            api: crate::speech::SttApi::ElevenLabs,
+            base_url: "https://api.elevenlabs.io".to_string(),
+            model: "scribe_v1".to_string(),
             language: None,
             api_key: Some("k".to_string()),
         };
-        assert!(estimate_stt_cost_usd(&stt, 36_000) > 0.0);
+        let stt_est = estimate_stt_cost_usd(&elevenlabs_stt, 36_000);
+        assert!(stt_est.usd > 0.0 && !stt_est.unpriced);
 
         let tts = TtsConfig {
             provider_id: Some("openai".to_string()),
@@ -140,6 +199,7 @@ mod tests {
             voice: Some("alloy".to_string()),
             api_key: Some("k".to_string()),
         };
-        assert!(estimate_tts_cost_usd(&tts, "1234 Firwood Lane, Cedar Hollow") > 0.0);
+        let tts_est = estimate_tts_cost_usd(&tts, "1234 Firwood Lane, Cedar Hollow");
+        assert!(tts_est.usd > 0.0 && !tts_est.unpriced);
     }
 }

@@ -25,14 +25,17 @@ const sessionApproval = $("session-approval");
 
 let sessionId = null;
 let scenarioId = null;
+let sessionGeneration = 0;
 let recordedEvents = new Set();
 let renderedUtteranceIds = new Set();
 let report = null;
+let reportSaved = true;
+let reportSaveError = null;
 let finished = false;
 let recorder = null;
-let activeStream = null;
+let recorderStarting = false;
+let activeStreams = new Set();
 let recordingAborted = false;
-let chunks = [];
 let sessionStartedAt = null;
 let briefTimer = null;
 let briefRequest = 0;
@@ -189,6 +192,7 @@ function syncTranscript(utterances) {
 
 function cancelRecording() {
   recordingAborted = true;
+  recorderStarting = false;
   if (recorder && recorder.state !== "inactive") {
     try {
       recorder.stop();
@@ -196,12 +200,11 @@ function cancelRecording() {
       // Ignore stop errors if the recorder already transitioned.
     }
   }
-  if (activeStream) {
-    activeStream.getTracks().forEach((track) => track.stop());
-    activeStream = null;
+  for (const stream of activeStreams) {
+    stream.getTracks().forEach((track) => track.stop());
   }
+  activeStreams.clear();
   recorder = null;
-  chunks = [];
   recordButton.classList.remove("recording");
   recordButton.textContent = "Record turn";
 }
@@ -214,20 +217,24 @@ function renderEvents(events) {
     button.className = "chip";
     button.textContent = name;
     button.addEventListener("click", async () => {
-      if (finished || recordedEvents.has(name)) return;
+      if (finished || recordedEvents.has(name) || !sessionId) return;
+      const myGen = sessionGeneration;
+      const targetSessionId = sessionId;
       button.disabled = true;
       try {
-        const res = await api(`/api/sessions/${sessionId}/events`, {
+        const res = await api(`/api/sessions/${targetSessionId}/events`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name }),
         });
+        if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
         recordedEvents.add(name);
         button.classList.add("recorded");
         const time = res.t_ms !== undefined ? formatUtteranceTime(res.t_ms) : elapsedLogTime();
         bubble("system", `event recorded: ${name}`, time, `event:${name}`);
         setSessionStatus("Event recorded", "ok");
       } catch (error) {
+        if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
         button.disabled = false;
         setSessionStatus(error.message, "bad");
       }
@@ -286,12 +293,12 @@ async function startSession() {
 
   try {
     const trainee = $("trainee-label")?.value?.trim() || "";
-    const headers = { "Content-Type": "text/plain; charset=utf-8" };
-    if (trainee) headers["X-Callcraft-Trainee"] = trainee;
+    const payload = { yaml: scenarioInput.value };
+    if (trainee) payload.trainee_label = trainee;
     const data = await api("/api/sessions", {
       method: "POST",
-      headers,
-      body: scenarioInput.value,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
     beginSession(data);
   } catch (error) {
@@ -302,12 +309,15 @@ async function startSession() {
 }
 
 function beginSession(data) {
+  sessionGeneration += 1;
   cancelRecording();
   sessionId = data.session_id;
   scenarioId = data.scenario.id;
   recordedEvents = new Set();
   renderedUtteranceIds = new Set();
   report = null;
+  reportSaved = true;
+  reportSaveError = null;
   finished = false;
   sessionStartedAt = Date.now();
   document.body.classList.add("session-live");
@@ -351,14 +361,17 @@ function beginSession(data) {
 async function sendTurn() {
   const text = turnInput.value.trim();
   if (!text || !sessionId || finished) return;
+  const myGen = sessionGeneration;
+  const targetSessionId = sessionId;
   turnInput.value = "";
 
   try {
-    const data = await api(`/api/sessions/${sessionId}/turns`, {
+    const data = await api(`/api/sessions/${targetSessionId}/turns`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
     if (Array.isArray(data.transcript)) {
       syncTranscript(data.transcript);
     } else {
@@ -367,6 +380,7 @@ async function sendTurn() {
     }
     setSessionStatus("In progress");
   } catch (error) {
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
     turnInput.value = text;
     setSessionStatus(error.message, "bad");
   }
@@ -398,41 +412,50 @@ async function refreshVoiceStatus() {
 }
 
 async function toggleRecording() {
-  if (finished) return;
+  if (finished || !sessionId) return;
   if (recorder && recorder.state === "recording") {
     recorder.stop();
     return;
   }
+  if (recorderStarting) return;
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
     voiceMeta.textContent = "Recording is unavailable in this webview";
     voiceMeta.className = "meta bad";
     return;
   }
+  const myGen = sessionGeneration;
+  const targetSessionId = sessionId;
+  recorderStarting = true;
+  recordingAborted = false;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    if (!sessionId || finished) {
+    recorderStarting = false;
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId || finished || recordingAborted) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
-    const targetSessionId = sessionId;
-    activeStream = stream;
-    recordingAborted = false;
-    chunks = [];
+    activeStreams.add(stream);
+    const localChunks = [];
     const currentRecorder = new MediaRecorder(stream);
     recorder = currentRecorder;
     currentRecorder.ondataavailable = (event) => {
-      if (event.data.size) chunks.push(event.data);
+      if (event.data.size) localChunks.push(event.data);
     };
     currentRecorder.onstop = async () => {
       stream.getTracks().forEach((track) => track.stop());
-      if (activeStream === stream) activeStream = null;
-      if (recordingAborted || !sessionId || sessionId !== targetSessionId || finished) {
-        chunks = [];
-        if (recorder === currentRecorder) recorder = null;
+      activeStreams.delete(stream);
+      if (recorder === currentRecorder) recorder = null;
+      if (
+        recordingAborted ||
+        myGen !== sessionGeneration ||
+        !sessionId ||
+        sessionId !== targetSessionId ||
+        finished
+      ) {
         return;
       }
-      const blob = new Blob(chunks, { type: currentRecorder.mimeType || "audio/webm" });
-      await sendVoice(blob, targetSessionId);
+      const blob = new Blob(localChunks, { type: currentRecorder.mimeType || "audio/webm" });
+      await sendVoice(blob, targetSessionId, myGen);
     };
     currentRecorder.start();
     recordButton.classList.add("recording");
@@ -440,16 +463,17 @@ async function toggleRecording() {
     voiceMeta.textContent = "Recording...";
     voiceMeta.className = "meta warn";
   } catch (error) {
+    recorderStarting = false;
+    if (myGen !== sessionGeneration) return;
     voiceMeta.textContent = `microphone: ${error.name}: ${error.message}`;
     voiceMeta.className = "meta bad";
   }
 }
 
-async function sendVoice(blob, targetSessionId) {
-  if (!targetSessionId || targetSessionId !== sessionId || finished) {
+async function sendVoice(blob, targetSessionId, myGen) {
+  if (myGen !== sessionGeneration || !targetSessionId || targetSessionId !== sessionId || finished) {
     recordButton.classList.remove("recording");
     recordButton.textContent = "Record turn";
-    recorder = null;
     return;
   }
   recordButton.disabled = true;
@@ -473,7 +497,7 @@ async function sendVoice(blob, targetSessionId) {
     if (!response.ok || data.ok === false) {
       throw new Error(data.error || `HTTP ${response.status}`);
     }
-    if (targetSessionId !== sessionId) return;
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
     if (Array.isArray(data.utterances)) {
       syncTranscript(data.utterances);
     } else {
@@ -488,21 +512,27 @@ async function sendVoice(blob, targetSessionId) {
     voiceMeta.textContent = data.audio_error ? "Reply text only (TTS failed)" : "Voice ready";
     voiceMeta.className = data.audio_error ? "meta warn" : "meta ok";
   } catch (error) {
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
     voiceMeta.textContent = error.message;
     voiceMeta.className = "meta bad";
   }
+  if (myGen !== sessionGeneration) return;
   recordButton.classList.remove("recording");
   recordButton.textContent = "Record turn";
   recordButton.disabled = finished;
-  recorder = null;
 }
 
 async function finishSession() {
   if (!sessionId || finished) return;
+  const myGen = sessionGeneration;
+  const targetSessionId = sessionId;
   setStatus("Scoring...");
   try {
-    const data = await api(`/api/sessions/${sessionId}/finish`, { method: "POST" });
+    const data = await api(`/api/sessions/${targetSessionId}/finish`, { method: "POST" });
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
     report = data.report;
+    reportSaved = data.saved !== false;
+    reportSaveError = data.save_error || null;
     finished = true;
     cancelRecording();
     $("finish").disabled = true;
@@ -516,7 +546,7 @@ async function finishSession() {
     $("session-stage-label").textContent = "Review / Debrief";
     renderScorecard(report);
     $("download").disabled = false;
-    setStatus("Scored", "ok");
+    setStatus(reportSaved ? "Scored" : "Scored (not saved locally)", reportSaved ? "ok" : "warn");
     setSessionStatus(
       report.evaluation.overall.toUpperCase(),
       report.evaluation.overall === "pass" ? "ok" : "bad"
@@ -526,45 +556,15 @@ async function finishSession() {
       top: window.innerWidth > 900 ? 0 : Math.max(0, scorecard.offsetTop - 72),
     });
   } catch (error) {
+    if (myGen !== sessionGeneration || targetSessionId !== sessionId) return;
     setStatus(error.message, "bad");
   }
 }
 
-function openReviewFromReport(savedReport, startBlind = false) {
-  cancelRecording();
-  sessionId = savedReport.session_id;
-  scenarioId = savedReport.scenario_id;
-  report = savedReport;
-  finished = true;
-  renderedUtteranceIds = new Set();
-  recordedEvents = new Set(savedReport.events || []);
-  document.body.classList.add("session-live", "session-review");
-  sessionPanel.hidden = false;
-  $("session-title").textContent = savedReport.scenario_id;
-  $("session-stage-label").textContent = startBlind
-    ? "Review / Blind grading"
-    : "Review / Debrief";
-  const approval = savedReport.approval || "none";
-  sessionApproval.textContent = approval === "none" ? "UNAPPROVED" : approval.toUpperCase();
-  sessionApproval.className = `approval-tag ${approval === "approved" ? "approved" : "unapproved"}`;
-  const traineeLine = savedReport.trainee_label
-    ? `<p class="meta">Trainee: ${escapeHtml(savedReport.trainee_label)}</p>`
-    : "";
-  sessionScenario.innerHTML = `
-    <strong>${escapeHtml(savedReport.scenario_id)}</strong>
-    <p class="meta mono">v${escapeHtml(savedReport.scenario_version)} · ${escapeHtml(savedReport.mode)}</p>
-    ${traineeLine}
-  `;
-  eventBar.innerHTML = "";
-  $("finish").disabled = true;
-  $("send").disabled = true;
-  $("record").disabled = true;
-  turnInput.disabled = true;
-  $("download").disabled = false;
-
+function populateReviewTimeline(transcript, eventRecords) {
   transcriptEl.replaceChildren();
   const timeline = [];
-  for (const utterance of savedReport.transcript || []) {
+  for (const utterance of transcript || []) {
     timeline.push({
       t_ms: utterance.t_ms || 0,
       kind: utterance.speaker,
@@ -572,7 +572,7 @@ function openReviewFromReport(savedReport, startBlind = false) {
       id: utterance.id,
     });
   }
-  for (const ev of savedReport.event_records || []) {
+  for (const ev of eventRecords || []) {
     timeline.push({
       t_ms: ev.t_ms || 0,
       kind: "system",
@@ -585,27 +585,65 @@ function openReviewFromReport(savedReport, startBlind = false) {
     if (row.id) renderedUtteranceIds.add(row.id);
     appendLogRow(row.kind, row.text, formatUtteranceTime(row.t_ms), row.id);
   }
+}
 
-  if (startBlind && window.renderBlindGradeForm) {
-    setStatus("Blind grading", "warn");
-    setSessionStatus("Blind grading");
-    window.renderBlindGradeForm(scorecard, savedReport, (updated) => {
-      report = updated;
-      $("session-stage-label").textContent = "Review / Debrief";
-      renderScorecard(updated);
-      setStatus("Scored", "ok");
-      setSessionStatus(
-        updated.evaluation.overall.toUpperCase(),
-        updated.evaluation.overall === "pass" ? "ok" : "bad"
-      );
+function enterReviewShell(meta, stageLabel, allowDownload) {
+  sessionGeneration += 1;
+  cancelRecording();
+  sessionId = meta.session_id;
+  scenarioId = meta.scenario_id;
+  finished = true;
+  renderedUtteranceIds = new Set();
+  recordedEvents = new Set((meta.event_records || []).map((ev) => ev.name));
+  document.body.classList.add("session-live", "session-review");
+  sessionPanel.hidden = false;
+  $("session-title").textContent = meta.scenario_id;
+  $("session-stage-label").textContent = stageLabel;
+  const approval = meta.approval || "none";
+  sessionApproval.textContent = approval === "none" ? "UNAPPROVED" : approval.toUpperCase();
+  sessionApproval.className = `approval-tag ${approval === "approved" ? "approved" : "unapproved"}`;
+  const traineeLine = meta.trainee_label
+    ? `<p class="meta">Trainee: ${escapeHtml(meta.trainee_label)}</p>`
+    : "";
+  sessionScenario.innerHTML = `
+    <strong>${escapeHtml(meta.scenario_id)}</strong>
+    <p class="meta mono">v${escapeHtml(meta.scenario_version)} · ${escapeHtml(meta.mode)}</p>
+    ${traineeLine}
+  `;
+  eventBar.innerHTML = "";
+  $("finish").disabled = true;
+  $("send").disabled = true;
+  $("record").disabled = true;
+  turnInput.disabled = true;
+  $("download").disabled = !allowDownload;
+  populateReviewTimeline(meta.transcript, meta.event_records);
+}
+
+function openReviewFromReport(savedReport) {
+  report = savedReport;
+  reportSaved = true;
+  reportSaveError = null;
+  enterReviewShell(savedReport, "Review / Debrief", true);
+  renderScorecard(savedReport);
+  setStatus("Loaded saved debrief", "ok");
+  setSessionStatus(
+    savedReport.evaluation.overall.toUpperCase(),
+    savedReport.evaluation.overall === "pass" ? "ok" : "bad"
+  );
+  window.scrollTo({ top: 0 });
+}
+
+function openBlindReview(blindData) {
+  report = null;
+  reportSaved = true;
+  reportSaveError = null;
+  enterReviewShell(blindData, "Review / Blind grading", false);
+  setStatus("Blind grading", "warn");
+  setSessionStatus("Blind grading");
+  if (window.renderBlindGradeForm) {
+    window.renderBlindGradeForm(scorecard, blindData, (updated) => {
+      openReviewFromReport(updated);
     });
-  } else {
-    renderScorecard(savedReport);
-    setStatus("Loaded saved debrief", "ok");
-    setSessionStatus(
-      savedReport.evaluation.overall.toUpperCase(),
-      savedReport.evaluation.overall === "pass" ? "ok" : "bad"
-    );
   }
   window.scrollTo({ top: 0 });
 }
@@ -620,6 +658,7 @@ function renderScorecard(data) {
   const blindMap = new Map(
     (data.blind_grade?.items || []).map((entry) => [entry.item_id, entry])
   );
+  const disablePersist = reportSaved ? "" : "disabled";
   const rows = items
     .map((item) => {
       const label =
@@ -642,13 +681,16 @@ function renderScorecard(data) {
         <td class="item"><strong>${escapeHtml(item.id)}</strong>${item.description ? `<span class="item-description">${escapeHtml(item.description)}</span>` : ""}${item.critical ? ' <span class="critical">critical</span>' : ""}</td>
         <td>${evidence || "—"}</td>
         <td class="override-actions">
-          <button type="button" class="ghost" data-override-item="${escapeHtml(item.id)}" data-override-result="pass">Override pass</button>
-          <button type="button" class="ghost" data-override-item="${escapeHtml(item.id)}" data-override-result="fail">Override fail</button>
+          <button type="button" class="ghost" ${disablePersist} data-override-item="${escapeHtml(item.id)}" data-override-result="pass">Override pass</button>
+          <button type="button" class="ghost" ${disablePersist} data-override-item="${escapeHtml(item.id)}" data-override-result="fail">Override fail</button>
         </td>
       </tr>`;
     })
     .join("");
 
+  const saveBanner = reportSaved
+    ? ""
+    : `<p class="failures">Record was not saved locally (${escapeHtml(reportSaveError || "storage error")}). Download the JSON report now; overrides and blind grading require local storage.</p>`;
   const failures = evaluation.critical_failures.length
     ? `<p class="failures">Critical failures: ${escapeHtml(evaluation.critical_failures.join(", "))}</p>`
     : `<p class="clean">No critical failures.</p>`;
@@ -657,10 +699,13 @@ function renderScorecard(data) {
     : "";
   const latency = data.latency_ms?.p50_ms;
   const p95 = data.latency_ms?.p95_ms;
+  const costText = data.cost?.unpriced_usage
+    ? `cost $${Number(data.cost?.total_usd || 0).toFixed(4)}+ (unpriced remote usage)`
+    : `cost $${Number(data.cost?.total_usd || 0).toFixed(4)}`;
   const meta = [
     `Session ${escapeHtml(data.session_id.slice(0, 12))}`,
     data.trainee_label ? `trainee ${escapeHtml(data.trainee_label)}` : null,
-    `cost $${Number(data.cost?.total_usd || 0).toFixed(4)}`,
+    costText,
     `drift ${evaluation.drift_rejections}`,
     `adapter faults ${evaluation.adapter_failures || 0}`,
     `approval ${data.approval || "none"}`,
@@ -672,6 +717,7 @@ function renderScorecard(data) {
     .join(" · ");
 
   scorecard.innerHTML = `
+    ${saveBanner}
     <div class="score-summary">
       <div class="score-stat"><span>Overall</span><strong class="result ${evaluation.overall}">${overall}</strong></div>
       <div class="score-stat"><span>Checklist</span><strong>${passed}/${items.length}</strong></div>
@@ -680,7 +726,7 @@ function renderScorecard(data) {
     </div>
     <div class="sheet-head">
       <h3>Debrief</h3>
-      <button id="open-blind-grade" class="secondary" type="button">${data.blind_grade ? "Re-grade blind" : "Blind grade"}</button>
+      <button id="open-blind-grade" class="secondary" type="button" ${disablePersist}>${data.blind_grade ? "Re-grade blind" : "Blind grade"}</button>
     </div>
     <table>
       <thead><tr><th>Result</th><th>Item</th><th>Evidence</th><th>Override</th></tr></thead>
@@ -703,28 +749,25 @@ function escapeHtml(value) {
 
 scorecard.addEventListener("click", async (event) => {
   const blindButton = event.target.closest("#open-blind-grade");
-  if (blindButton && report && window.renderBlindGradeForm) {
-    $("session-stage-label").textContent = "Review / Blind grading";
-    window.renderBlindGradeForm(scorecard, report, (updated) => {
-      report = updated;
-      $("session-stage-label").textContent = "Review / Debrief";
-      renderScorecard(updated);
-      setSessionStatus(
-        updated.evaluation.overall.toUpperCase(),
-        updated.evaluation.overall === "pass" ? "ok" : "bad"
-      );
-    });
+  if (blindButton && report && reportSaved && window.openBlindSessionById) {
+    await window.openBlindSessionById(report.session_id);
     return;
   }
   const overrideButton = event.target.closest("[data-override-item]");
-  if (overrideButton && report && window.submitRecordOverride) {
+  if (overrideButton && report && reportSaved && window.submitRecordOverride) {
+    const myGen = sessionGeneration;
+    const targetId = report.session_id;
+    const item = (report.evaluation?.items || []).find(
+      (entry) => entry.id === overrideButton.dataset.overrideItem
+    );
     try {
       const updated = await window.submitRecordOverride(
-        report.session_id,
+        targetId,
         overrideButton.dataset.overrideItem,
-        overrideButton.dataset.overrideResult
+        overrideButton.dataset.overrideResult,
+        item?.evidence || []
       );
-      if (updated) {
+      if (updated && myGen === sessionGeneration && sessionId === targetId) {
         report = updated;
         renderScorecard(updated);
         setSessionStatus(
@@ -733,7 +776,7 @@ scorecard.addEventListener("click", async (event) => {
         );
       }
     } catch (error) {
-      setStatus(error.message, "bad");
+      if (myGen === sessionGeneration) setStatus(error.message, "bad");
     }
     return;
   }
@@ -771,6 +814,7 @@ $("finish").addEventListener("click", finishSession);
 $("download").addEventListener("click", downloadReport);
 $("back-to-brief").addEventListener("click", () => {
   if (!finished && sessionId && !window.confirm("Leave this session without scoring?")) return;
+  sessionGeneration += 1;
   cancelRecording();
   document.body.classList.remove("session-live", "session-review");
   $("session-stage-label").textContent = "Run / Live call";
@@ -778,6 +822,8 @@ $("back-to-brief").addEventListener("click", () => {
   sessionId = null;
   renderedUtteranceIds = new Set();
   report = null;
+  reportSaved = true;
+  reportSaveError = null;
   finished = false;
   sessionStartedAt = null;
   scorecard.hidden = true;
@@ -862,6 +908,7 @@ $("toggle-observer")?.addEventListener("click", () => {
 
 window.refreshVoiceStatus = refreshVoiceStatus;
 window.openReviewFromReport = openReviewFromReport;
+window.openBlindReview = openBlindReview;
 
 updateBrief();
 if (token) {

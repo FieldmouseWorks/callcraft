@@ -72,7 +72,8 @@
         `agreement ${formatPercent(metrics.overall_agreement_rate)}${critical ? ` (${critical})` : ""}`
       );
     }
-    parts.push(`avg cost $${Number(metrics.avg_cost_usd || 0).toFixed(4)}`);
+    const costSuffix = metrics.unpriced_sessions ? ` (${metrics.unpriced_sessions} unpriced)` : "";
+    parts.push(`avg cost $${Number(metrics.avg_cost_usd || 0).toFixed(4)}${costSuffix}`);
     if (metrics.p50_latency_ms !== null && metrics.p50_latency_ms !== undefined) {
       parts.push(`p50 ${metrics.p50_latency_ms} ms`);
     }
@@ -91,19 +92,26 @@
     const rows = records
       .map((rec) => {
         const trainee = rec.trainee_label ? escapeHtml(rec.trainee_label) : "Unlabeled";
+        const statusBadge =
+          rec.has_blind_grade && rec.overall
+            ? `<span class="result ${escapeHtml(rec.overall)}">${escapeHtml(String(rec.overall).toUpperCase())}</span>`
+            : `<span class="meta">Pending blind grade</span>`;
         const agreement = rec.has_blind_grade
           ? `${formatPercent(rec.agreement_rate)}${rec.critical_all_agree ? " · crit ok" : " · crit diff"}`
-          : "Not graded";
+          : "Unrevealed";
         const overrides = rec.override_count ? ` · ${rec.override_count} override(s)` : "";
+        const costText = rec.unpriced_usage
+          ? `$${Number(rec.total_usd || 0).toFixed(4)}+`
+          : `$${Number(rec.total_usd || 0).toFixed(4)}`;
         return `
           <div class="library-row record-row">
             <div class="library-main">
               <strong>${escapeHtml(rec.scenario_id)}</strong>
-              <span class="meta">${trainee} · ${escapeHtml(formatTime(rec.started_at))} · <span class="result ${escapeHtml(rec.overall)}">${escapeHtml(String(rec.overall).toUpperCase())}</span>${overrides} · $${Number(rec.total_usd || 0).toFixed(4)} · ${escapeHtml(agreement)}</span>
+              <span class="meta">${trainee} · ${escapeHtml(formatTime(rec.started_at))} · ${statusBadge}${overrides} · ${costText} · ${escapeHtml(agreement)}</span>
             </div>
             <div class="library-actions">
-              <button type="button" class="secondary" data-record-open="${escapeHtml(rec.session_id)}">Open debrief</button>
               <button type="button" class="secondary" data-record-blind="${escapeHtml(rec.session_id)}">${rec.has_blind_grade ? "Re-grade blind" : "Blind grade"}</button>
+              <button type="button" class="secondary" data-record-open="${escapeHtml(rec.session_id)}">Open debrief</button>
               <button type="button" class="ghost" data-record-delete="${escapeHtml(rec.session_id)}">Delete</button>
             </div>
           </div>`;
@@ -112,11 +120,22 @@
     listEl.innerHTML = rows;
   }
 
-  async function openSavedRecord(sessionId, mode) {
+  async function openBlindSessionById(sessionId) {
+    try {
+      const data = await api(`/api/records/${encodeURIComponent(sessionId)}/blind`);
+      if (window.openBlindReview) {
+        window.openBlindReview(data.blind);
+      }
+    } catch (error) {
+      if (metaEl) metaEl.textContent = error.message;
+    }
+  }
+
+  async function openSavedRecord(sessionId) {
     try {
       const data = await api(`/api/records/${encodeURIComponent(sessionId)}`);
       if (window.openReviewFromReport) {
-        window.openReviewFromReport(data.report, mode === "blind");
+        window.openReviewFromReport(data.report);
       }
     } catch (error) {
       if (metaEl) metaEl.textContent = error.message;
@@ -133,29 +152,46 @@
     }
   }
 
-  async function submitOverride(sessionId, itemId, result) {
+  async function submitOverride(sessionId, itemId, result, existingEvidence = []) {
     const by = window.prompt("Reviewer name / initials for this override:", "Trainer");
     if (!by || !by.trim()) return null;
-    const note = window.prompt("Reason for override (optional):", "") || "";
+    const note = window.prompt("Observable rationale for override (required):", "");
+    if (!note || !note.trim()) {
+      throw new Error("Override requires a non-empty observable note.");
+    }
+    let evidence = [];
+    if (result === "pass" && existingEvidence.length === 0) {
+      const raw = window.prompt(
+        "Observable evidence IDs from this transcript/events (comma-separated, e.g. u5 or event:priority_marked):",
+        ""
+      );
+      if (!raw || !raw.trim()) {
+        throw new Error("Positive override requires at least one observable transcript or event ID.");
+      }
+      evidence = raw
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+    }
     const data = await api(`/api/records/${encodeURIComponent(sessionId)}/override`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item_id: itemId, result, by: by.trim(), note: note.trim() || null }),
+      body: JSON.stringify({
+        item_id: itemId,
+        result,
+        by: by.trim(),
+        evidence,
+        note: note.trim(),
+      }),
     });
     await refreshRecords();
     return data.report;
   }
 
-  function renderBlindGradeForm(container, report, onComplete) {
-    const items = report.evaluation?.items || [];
-    const existing = new Map(
-      (report.blind_grade?.items || []).map((entry) => [entry.item_id, entry])
-    );
+  function renderBlindGradeForm(container, blindData, onComplete) {
+    const items = blindData.items || [];
     const rows = items
       .map((item) => {
-        const prev = existing.get(item.id);
-        const passChecked = prev?.result === "pass" ? "checked" : "";
-        const failChecked = prev?.result === "fail" ? "checked" : "";
         return `
           <tr>
             <td class="item">
@@ -164,11 +200,11 @@
               ${item.critical ? ' <span class="critical">critical</span>' : ""}
             </td>
             <td class="blind-choices">
-              <label><input type="radio" name="blind-${escapeHtml(item.id)}" value="pass" ${passChecked}> Pass</label>
-              <label><input type="radio" name="blind-${escapeHtml(item.id)}" value="fail" ${failChecked}> Fail</label>
+              <label><input type="radio" name="blind-${escapeHtml(item.id)}" value="pass"> Pass</label>
+              <label><input type="radio" name="blind-${escapeHtml(item.id)}" value="fail"> Fail</label>
             </td>
             <td>
-              <input type="text" class="input blind-note" data-blind-note="${escapeHtml(item.id)}" value="${escapeHtml(prev?.note || "")}" placeholder="Optional note">
+              <input type="text" class="input blind-note" data-blind-note="${escapeHtml(item.id)}" placeholder="Optional note">
             </td>
           </tr>`;
       })
@@ -177,12 +213,12 @@
     container.innerHTML = `
       <div class="blind-banner">
         <strong>Blind human grading</strong>
-        <p class="meta">Machine scores and evidence are hidden until you submit. Grade each item from the transcript alone.</p>
+        <p class="meta">Machine scores, evidence links, prior grades, and report downloads are hidden until you submit. Grade every item from the transcript alone.</p>
       </div>
       <div class="row blind-header">
         <label class="field">
           <span class="field-label">Grader</span>
-          <input id="blind-grader" class="input" type="text" value="${escapeHtml(report.blind_grade?.grader || "")}" placeholder="Trainer name / initials">
+          <input id="blind-grader" class="input" type="text" placeholder="Trainer name / initials">
         </label>
       </div>
       <table>
@@ -192,14 +228,9 @@
       <p id="blind-error" class="failures" hidden></p>
       <div class="row">
         <button id="blind-submit" class="primary" type="button">Submit blind grade &amp; reveal agreement</button>
-        <button id="blind-cancel" class="secondary" type="button">Show machine debrief</button>
       </div>
     `;
     container.hidden = false;
-
-    container.querySelector("#blind-cancel")?.addEventListener("click", () => {
-      onComplete(report);
-    });
 
     container.querySelector("#blind-submit")?.addEventListener("click", async () => {
       const errorEl = container.querySelector("#blind-error");
@@ -231,7 +262,7 @@
       errorEl.hidden = true;
       try {
         const data = await api(
-          `/api/records/${encodeURIComponent(report.session_id)}/blind-grade`,
+          `/api/records/${encodeURIComponent(blindData.session_id)}/blind-grade`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -251,12 +282,12 @@
     listEl.addEventListener("click", (event) => {
       const openBtn = event.target.closest("[data-record-open]");
       if (openBtn) {
-        openSavedRecord(openBtn.dataset.recordOpen, "debrief");
+        openSavedRecord(openBtn.dataset.recordOpen);
         return;
       }
       const blindBtn = event.target.closest("[data-record-blind]");
       if (blindBtn) {
-        openSavedRecord(blindBtn.dataset.recordBlind, "blind");
+        openBlindSessionById(blindBtn.dataset.recordBlind);
         return;
       }
       const delBtn = event.target.closest("[data-record-delete]");
@@ -269,6 +300,7 @@
   window.refreshRecords = refreshRecords;
   window.submitRecordOverride = submitOverride;
   window.renderBlindGradeForm = renderBlindGradeForm;
+  window.openBlindSessionById = openBlindSessionById;
 
   if (token) refreshRecords();
 })();

@@ -120,6 +120,10 @@ impl PackStore {
         Self { root }
     }
 
+    pub(crate) fn root_dir(&self) -> &Path {
+        &self.root
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

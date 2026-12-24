@@ -35,6 +35,17 @@ enum Record {
         stage: String,
         ms: u64,
     },
+    Cost {
+        stt_usd: f64,
+        llm_usd: f64,
+        tts_usd: f64,
+        #[serde(default)]
+        unpriced_usage: bool,
+    },
+    Counters {
+        drift_rejections: u32,
+        adapter_failures: u32,
+    },
     End,
 }
 
@@ -85,6 +96,27 @@ pub fn to_jsonl(session: &Session, scenario: &Scenario) -> String {
             },
         };
         lines.push(serde_json::to_string(&record).expect("record serializes"));
+    }
+
+    if session.cost.is_nonzero() {
+        lines.push(
+            serde_json::to_string(&Record::Cost {
+                stt_usd: session.cost.stt_usd,
+                llm_usd: session.cost.llm_usd,
+                tts_usd: session.cost.tts_usd,
+                unpriced_usage: session.cost.unpriced_usage,
+            })
+            .expect("cost serializes"),
+        );
+    }
+    if session.drift_rejections > 0 || session.adapter_failures > 0 {
+        lines.push(
+            serde_json::to_string(&Record::Counters {
+                drift_rejections: session.drift_rejections,
+                adapter_failures: session.adapter_failures,
+            })
+            .expect("counters serialize"),
+        );
     }
 
     lines.push(serde_json::to_string(&Record::End).expect("end serializes"));
@@ -154,6 +186,28 @@ pub fn replay(jsonl: &str) -> Result<Session, EventLogError> {
             Record::Latency { stage, ms } => {
                 let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
                 session.add_latency(stage, ms);
+            }
+            Record::Cost {
+                stt_usd,
+                llm_usd,
+                tts_usd,
+                unpriced_usage,
+            } => {
+                let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
+                session.cost.add_stt(stt_usd);
+                session.cost.add_llm(llm_usd);
+                session.cost.add_tts(tts_usd);
+                if unpriced_usage {
+                    session.cost.mark_unpriced();
+                }
+            }
+            Record::Counters {
+                drift_rejections,
+                adapter_failures,
+            } => {
+                let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
+                session.drift_rejections = drift_rejections;
+                session.adapter_failures = adapter_failures;
             }
             Record::End => saw_end = true,
         }

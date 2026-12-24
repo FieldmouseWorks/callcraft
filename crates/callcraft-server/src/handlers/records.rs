@@ -21,6 +21,8 @@ pub(crate) struct OverridePayload {
     result: ItemStatus,
     by: String,
     #[serde(default)]
+    evidence: Vec<String>,
+    #[serde(default)]
     note: Option<String>,
 }
 
@@ -28,6 +30,20 @@ pub(crate) struct OverridePayload {
 pub(crate) struct BlindGradePayload {
     grader: String,
     items: Vec<BlindItemGrade>,
+}
+
+fn map_record_error(error: &str) -> StatusCode {
+    if error.contains("not found") {
+        StatusCode::NOT_FOUND
+    } else if error.contains("record write")
+        || error.contains("record create")
+        || error.contains("record replace")
+        || error.contains("sessions directory")
+    {
+        StatusCode::INTERNAL_SERVER_ERROR
+    } else {
+        StatusCode::BAD_REQUEST
+    }
 }
 
 pub(crate) async fn list_records(
@@ -64,14 +80,54 @@ pub(crate) async fn get_record(
     }
     match state.records.load(&session_id) {
         Ok(report) => Json(json!({ "ok": true, "report": report })).into_response(),
-        Err(error) => {
-            let status = if error.contains("not found") {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            error_response(status, &error)
+        Err(error) => error_response(map_record_error(&error), &error),
+    }
+}
+
+/// Return a strictly blinded view of a saved session for human grading:
+/// transcript, recorded events, and rubric item prompts only — no machine
+/// results, no evidence highlights, no overall score, and no prior grades.
+pub(crate) async fn get_blind_record(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Response {
+    if let Some(response) = auth_guard(&state, &headers, &query) {
+        return response;
+    }
+    match state.records.load(&session_id) {
+        Ok(report) => {
+            let items: Vec<_> = report
+                .evaluation
+                .items
+                .iter()
+                .map(|item| {
+                    json!({
+                        "id": item.id,
+                        "description": item.description,
+                        "critical": item.critical,
+                    })
+                })
+                .collect();
+            Json(json!({
+                "ok": true,
+                "blind": {
+                    "session_id": report.session_id,
+                    "scenario_id": report.scenario_id,
+                    "scenario_version": report.scenario_version,
+                    "approval": report.approval,
+                    "trainee_label": report.trainee_label,
+                    "mode": report.mode,
+                    "started_at": report.started_at,
+                    "transcript": report.transcript,
+                    "event_records": report.event_records,
+                    "items": items,
+                }
+            }))
+            .into_response()
         }
+        Err(error) => error_response(map_record_error(&error), &error),
     }
 }
 
@@ -85,18 +141,6 @@ pub(crate) async fn override_item(
     if let Some(response) = auth_guard(&state, &headers, &query) {
         return response;
     }
-    let mut report = match state.records.load(&session_id) {
-        Ok(report) => report,
-        Err(error) => {
-            let status = if error.contains("not found") {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            return error_response(status, &error);
-        }
-    };
-
     let note = payload
         .note
         .map(|text| text.trim().to_string())
@@ -106,18 +150,17 @@ pub(crate) async fn override_item(
         result: payload.result,
         by: payload.by.trim().to_string(),
         at: now_iso(),
+        evidence: payload.evidence,
         note,
     };
 
-    if let Err(error) = apply_override(&mut report.evaluation, entry) {
-        return error_response(StatusCode::BAD_REQUEST, &error);
+    match state
+        .records
+        .update(&session_id, |report| apply_override(report, entry))
+    {
+        Ok(report) => Json(json!({ "ok": true, "report": report })).into_response(),
+        Err(error) => error_response(map_record_error(&error), &error),
     }
-
-    if let Err(error) = state.records.save(&report) {
-        return error_response(StatusCode::INTERNAL_SERVER_ERROR, &error);
-    }
-
-    Json(json!({ "ok": true, "report": report })).into_response()
 }
 
 pub(crate) async fn blind_grade(
@@ -130,18 +173,6 @@ pub(crate) async fn blind_grade(
     if let Some(response) = auth_guard(&state, &headers, &query) {
         return response;
     }
-    let mut report = match state.records.load(&session_id) {
-        Ok(report) => report,
-        Err(error) => {
-            let status = if error.contains("not found") {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            return error_response(status, &error);
-        }
-    };
-
     let blind = BlindGrade {
         grader: payload.grader.trim().to_string(),
         graded_at: now_iso(),
@@ -159,19 +190,15 @@ pub(crate) async fn blind_grade(
             .collect(),
     };
 
-    let agreement = match compute_agreement(&report.evaluation, &blind) {
-        Ok(agreement) => agreement,
-        Err(error) => return error_response(StatusCode::BAD_REQUEST, &error),
-    };
-
-    report.blind_grade = Some(blind);
-    report.agreement = Some(agreement);
-
-    if let Err(error) = state.records.save(&report) {
-        return error_response(StatusCode::INTERNAL_SERVER_ERROR, &error);
+    match state.records.update(&session_id, |report| {
+        let agreement = compute_agreement(&report.evaluation, &blind)?;
+        report.blind_grade = Some(blind);
+        report.agreement = Some(agreement);
+        Ok(())
+    }) {
+        Ok(report) => Json(json!({ "ok": true, "report": report })).into_response(),
+        Err(error) => error_response(map_record_error(&error), &error),
     }
-
-    Json(json!({ "ok": true, "report": report })).into_response()
 }
 
 pub(crate) async fn delete_record(
@@ -185,13 +212,6 @@ pub(crate) async fn delete_record(
     }
     match state.records.delete(&session_id) {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(error) => {
-            let status = if error.contains("not found") {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            error_response(status, &error)
-        }
+        Err(error) => error_response(map_record_error(&error), &error),
     }
 }

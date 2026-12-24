@@ -155,11 +155,24 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
                 ));
                 continue;
             }
-            if let Some(pattern) = &anchor.transcript_regex
-                && let Err(err) = Regex::new(pattern)
+            if let Some(pattern) = &anchor.transcript_regex {
+                if pattern.trim().is_empty() {
+                    problems.push(format!(
+                        "rubric item '{}': transcript_regex must not be empty",
+                        item.id
+                    ));
+                } else if let Err(err) = Regex::new(pattern) {
+                    problems.push(format!(
+                        "rubric item '{}': invalid transcript_regex: {err}",
+                        item.id
+                    ));
+                }
+            }
+            if let Some(event_name) = &anchor.event
+                && event_name.trim().is_empty()
             {
                 problems.push(format!(
-                    "rubric item '{}': invalid transcript_regex: {err}",
+                    "rubric item '{}': event anchor name must not be empty",
                     item.id
                 ));
             }

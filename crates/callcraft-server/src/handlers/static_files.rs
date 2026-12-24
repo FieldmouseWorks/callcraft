@@ -76,8 +76,15 @@ pub(crate) async fn styles() -> Response {
         .into_response()
 }
 
-pub(crate) async fn health() -> Json<serde_json::Value> {
-    Json(json!({"ok": true, "service": "callcraft-server"}))
+pub(crate) async fn health(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Response {
+    if let Some(response) = auth_guard(&state, &headers, &query) {
+        return response;
+    }
+    Json(json!({"ok": true, "service": "callcraft-server"})).into_response()
 }
 
 pub(crate) async fn example(

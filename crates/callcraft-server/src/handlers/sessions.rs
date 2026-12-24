@@ -96,7 +96,10 @@ fn prune(sessions: &mut HashMap<String, StoredSession>) {
 struct StartRequest {
     #[serde(default)]
     pack_id: Option<String>,
-    scenario_id: String,
+    #[serde(default)]
+    scenario_id: Option<String>,
+    #[serde(default)]
+    yaml: Option<String>,
     #[serde(default)]
     trainee_label: Option<String>,
 }
@@ -134,35 +137,49 @@ pub(crate) async fn create_session(
                 );
             }
         };
-        let pack_id = request
-            .pack_id
-            .unwrap_or_else(|| state.packs.default_pack_id());
-        match state
-            .packs
-            .open_with_metadata(&pack_id, &request.scenario_id)
-        {
-            Ok(opened) => {
-                if opened.approval != "approved" {
-                    return error_response(
-                        StatusCode::BAD_REQUEST,
-                        "scenario is not approved; open it and use Test drive for an unapproved run",
-                    );
+        let header_trainee = headers
+            .get("x-callcraft-trainee")
+            .and_then(|value| value.to_str().ok());
+        let trainee_label =
+            sanitize_trainee_label(request.trainee_label.as_deref().or(header_trainee));
+
+        if let Some(yaml) = request.yaml {
+            let validated = match callcraft_core::validate_yaml(&yaml, false) {
+                Ok(validated) => validated,
+                Err(error) => return error_response(StatusCode::BAD_REQUEST, &error.to_string()),
+            };
+            let mut context = RunContext::direct(sha256_hex(yaml.as_bytes()));
+            context.trainee_label = trainee_label;
+            (validated, "yaml", context)
+        } else {
+            let Some(scenario_id) = request.scenario_id else {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "session request JSON requires either 'scenario_id' or 'yaml'",
+                );
+            };
+            let pack_id = request
+                .pack_id
+                .unwrap_or_else(|| state.packs.default_pack_id());
+            match state.packs.open_with_metadata(&pack_id, &scenario_id) {
+                Ok(opened) => {
+                    if opened.approval != "approved" {
+                        return error_response(
+                            StatusCode::BAD_REQUEST,
+                            "scenario is not approved; open it and use Test drive for an unapproved run",
+                        );
+                    }
+                    let context = RunContext {
+                        scenario_sha256: opened.scenario_sha256,
+                        pack_id: Some(pack_id),
+                        pack_version: Some(opened.pack_version),
+                        approval: opened.approval,
+                        trainee_label,
+                    };
+                    (opened.validated, "pack", context)
                 }
-                let header_trainee = headers
-                    .get("x-callcraft-trainee")
-                    .and_then(|value| value.to_str().ok());
-                let trainee_label =
-                    sanitize_trainee_label(request.trainee_label.as_deref().or(header_trainee));
-                let context = RunContext {
-                    scenario_sha256: opened.scenario_sha256,
-                    pack_id: Some(pack_id),
-                    pack_version: Some(opened.pack_version),
-                    approval: opened.approval,
-                    trainee_label,
-                };
-                (opened.validated, "pack", context)
+                Err(error) => return error_response(StatusCode::BAD_REQUEST, &error),
             }
-            Err(error) => return error_response(StatusCode::BAD_REQUEST, &error),
         }
     } else {
         let text = match String::from_utf8(body.to_vec()) {
@@ -207,6 +224,7 @@ fn start_session(
                 engine,
                 started: Instant::now(),
                 finished: false,
+                final_report: None,
                 caller_failures: 0,
                 caller_disabled: false,
                 turn_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -286,23 +304,27 @@ pub(crate) fn record_latency(state: &AppState, id: &str, stage: &str, ms: u64) {
     }
 }
 
-pub(crate) fn record_stt_cost(state: &AppState, id: &str, usd: f64) {
-    if usd <= 0.0 {
-        return;
-    }
+pub(crate) fn record_stt_cost(state: &AppState, id: &str, estimate: cost::CostEstimate) {
     let mut sessions = state.sessions.lock().expect("sessions lock");
     if let Some(stored) = sessions.get_mut(id) {
-        stored.session.cost.add_stt(usd);
+        if estimate.usd > 0.0 {
+            stored.session.cost.add_stt(estimate.usd);
+        }
+        if estimate.unpriced {
+            stored.session.cost.mark_unpriced();
+        }
     }
 }
 
-pub(crate) fn record_tts_cost(state: &AppState, id: &str, usd: f64) {
-    if usd <= 0.0 {
-        return;
-    }
+pub(crate) fn record_tts_cost(state: &AppState, id: &str, estimate: cost::CostEstimate) {
     let mut sessions = state.sessions.lock().expect("sessions lock");
     if let Some(stored) = sessions.get_mut(id) {
-        stored.session.cost.add_tts(usd);
+        if estimate.usd > 0.0 {
+            stored.session.cost.add_tts(estimate.usd);
+        }
+        if estimate.unpriced {
+            stored.session.cost.mark_unpriced();
+        }
     }
 }
 
@@ -382,7 +404,10 @@ pub(crate) async fn produce_turn(
 
     let mut llm_reply: Option<(String, Vec<String>)> = None;
     let mut llm_latency_ms: Option<u64> = None;
-    let mut llm_cost_usd = 0.0;
+    let mut llm_cost = cost::CostEstimate {
+        usd: 0.0,
+        unpriced: false,
+    };
     let mut caller_error: Option<String> = None;
     let mut decision_drift = false;
     let mut adapter_failure = false;
@@ -391,12 +416,14 @@ pub(crate) async fn produce_turn(
     let caller_config = state.caller.lock().expect("caller lock").clone();
     if caller_config.is_enabled() && !caller_disabled {
         let llm_started = Instant::now();
+        // Match caller_llm's actual prompt window (last 8 transcript turns).
+        let recent_start = transcript.len().saturating_sub(8);
         let prompt_chars: usize = scenario
             .facts
             .iter()
             .map(|fact| fact.id.len() + fact.value_text().len())
             .sum::<usize>()
-            + transcript
+            + transcript[recent_start..]
                 .iter()
                 .map(|(speaker, line)| speaker.len() + line.len())
                 .sum::<usize>()
@@ -417,8 +444,7 @@ pub(crate) async fn produce_turn(
             Ok(decision) => {
                 llm_latency_ms = Some(llm_started.elapsed().as_millis() as u64);
                 let output_chars = decision.fact_ids.iter().map(String::len).sum::<usize>() + 64;
-                llm_cost_usd =
-                    cost::estimate_llm_cost_usd(&caller_config, prompt_chars, output_chars);
+                llm_cost = cost::estimate_llm_cost_usd(&caller_config, prompt_chars, output_chars);
                 match caller_llm::render(
                     &decision,
                     &scenario,
@@ -440,7 +466,7 @@ pub(crate) async fn produce_turn(
             Err(error) => {
                 llm_latency_ms = Some(llm_started.elapsed().as_millis() as u64);
                 if !error.is_transport() {
-                    llm_cost_usd = cost::estimate_llm_cost_usd(&caller_config, prompt_chars, 64);
+                    llm_cost = cost::estimate_llm_cost_usd(&caller_config, prompt_chars, 64);
                 }
                 decision_drift = error.is_decision();
                 adapter_failure = error.is_adapter();
@@ -466,8 +492,11 @@ pub(crate) async fn produce_turn(
     if let Some(ms) = llm_latency_ms {
         stored.session.add_latency("caller_llm".to_string(), ms);
     }
-    if llm_cost_usd > 0.0 {
-        stored.session.cost.add_llm(llm_cost_usd);
+    if llm_cost.usd > 0.0 {
+        stored.session.cost.add_llm(llm_cost.usd);
+    }
+    if llm_cost.unpriced {
+        stored.session.cost.mark_unpriced();
     }
     if decision_drift {
         stored.session.drift_rejections += 1;
@@ -602,23 +631,42 @@ pub(crate) async fn finish(
         return response;
     }
 
-    let report: Report = {
+    let (report, already_finished): (Report, bool) = {
         let mut sessions = state.sessions.lock().expect("sessions lock");
         let Some(stored) = sessions.get_mut(&id) else {
             return error_response(StatusCode::NOT_FOUND, "session not found");
         };
 
-        stored.finished = true;
-        let evaluation = callcraft_core::scoring::evaluate(&stored.scenario, &stored.session);
-        let log = callcraft_core::to_jsonl(&stored.session, &stored.scenario);
-        report::build(
-            &stored.scenario,
-            &stored.session,
-            evaluation,
-            &log,
-            &stored.run_context,
-        )
+        if stored.finished
+            && let Some(existing) = stored.final_report.clone()
+        {
+            (existing, true)
+        } else {
+            stored.finished = true;
+            let evaluation = callcraft_core::scoring::evaluate(&stored.scenario, &stored.session);
+            let log = callcraft_core::to_jsonl(&stored.session, &stored.scenario);
+            let built = report::build(
+                &stored.scenario,
+                &stored.session,
+                evaluation,
+                &log,
+                &stored.run_context,
+            );
+            stored.final_report = Some(built.clone());
+            (built, false)
+        }
     };
+
+    if already_finished {
+        let latest = state.records.load(&report.session_id).unwrap_or(report);
+        return Json(json!({
+            "ok": true,
+            "report": latest,
+            "saved": true,
+            "save_error": null,
+        }))
+        .into_response();
+    }
 
     let save_error = state.records.save(&report).err();
 

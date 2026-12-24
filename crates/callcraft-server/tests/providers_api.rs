@@ -301,6 +301,18 @@ fn unsafe_endpoints_and_missing_models_are_rejected() {
         .expect("remote http test");
     assert_eq!(remote_http.status(), reqwest::StatusCode::BAD_REQUEST);
 
+    let private_http = client
+        .post(format!("{base}/api/providers/test"))
+        .header("X-Callcraft-Token", "test-token")
+        .json(&json!({
+            "provider_id": "openai-compatible",
+            "base_url": "http://192.168.1.50:8080",
+            "model": "mock"
+        }))
+        .send()
+        .expect("private network http test");
+    assert_eq!(private_http.status(), reqwest::StatusCode::BAD_REQUEST);
+
     let missing_model = client
         .post(format!("{base}/api/providers/test"))
         .header("X-Callcraft-Token", "test-token")

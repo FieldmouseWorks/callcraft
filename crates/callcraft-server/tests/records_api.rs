@@ -37,28 +37,50 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::blocking::Client::new();
 
-    // Records endpoint requires per-launch token.
-    let unauth = client
-        .get(format!("{base}/api/records"))
-        .send()
-        .expect("unauth records");
-    assert_eq!(unauth.status(), reqwest::StatusCode::UNAUTHORIZED);
+    // Records and health endpoints require per-launch token.
+    assert_eq!(
+        client
+            .get(format!("{base}/api/records"))
+            .send()
+            .expect("unauth records")
+            .status(),
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}/api/health"))
+            .send()
+            .expect("unauth health")
+            .status(),
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}/api/health"))
+            .header("X-Callcraft-Token", token)
+            .send()
+            .expect("auth health")
+            .status(),
+        reqwest::StatusCode::OK
+    );
 
-    // Run a bad call with a trainee pseudonym and an observer event.
+    // Run a bad call with a UTF-8 non-Latin trainee pseudonym and an observer event.
     let scenario = read("examples/chest-pain-001.scenario.yaml");
     let script = parse_script(&read("scripts/bad-call.yaml")).expect("script parses");
 
     let created: Value = client
         .post(format!("{base}/api/sessions"))
         .header("X-Callcraft-Token", token)
-        .header("X-Callcraft-Trainee", "Trainee Alpha")
-        .body(scenario)
+        .json(&json!({
+            "yaml": scenario,
+            "trainee_label": "Trainee 花子"
+        }))
         .send()
         .expect("create session")
         .json()
         .expect("create JSON");
-    assert_eq!(created["trainee_label"], "Trainee Alpha");
-    let live_id = created["session_id"].as_str().expect("live id");
+    assert_eq!(created["trainee_label"], "Trainee 花子");
+    let live_id = created["session_id"].as_str().expect("live id").to_string();
 
     for turn in script.turns {
         if let Some(text) = turn.text {
@@ -93,7 +115,7 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         .as_str()
         .expect("record id")
         .to_string();
-    assert_eq!(finished["report"]["trainee_label"], "Trainee Alpha");
+    assert_eq!(finished["report"]["trainee_label"], "Trainee 花子");
     assert_eq!(
         finished["report"]["event_records"]
             .as_array()
@@ -102,7 +124,7 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         1
     );
 
-    // Listing shows the saved record.
+    // Listing hides overall score until blind-graded.
     let listing: Value = client
         .get(format!("{base}/api/records"))
         .header("X-Callcraft-Token", token)
@@ -111,9 +133,41 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         .json()
         .expect("list JSON");
     assert_eq!(listing["records"].as_array().expect("records").len(), 1);
-    assert_eq!(listing["records"][0]["trainee_label"], "Trainee Alpha");
+    assert_eq!(listing["records"][0]["trainee_label"], "Trainee 花子");
+    assert!(listing["records"][0]["overall"].is_null());
 
-    // Apply a human override and verify it persists.
+    // Blind endpoint omits machine results, evidence, and overall score.
+    let blind_view: Value = client
+        .get(format!("{base}/api/records/{record_id}/blind"))
+        .header("X-Callcraft-Token", token)
+        .send()
+        .expect("blind view")
+        .json()
+        .expect("blind JSON");
+    assert!(blind_view["blind"]["evaluation"].is_null());
+    let blind_items_meta = blind_view["blind"]["items"]
+        .as_array()
+        .expect("blind items");
+    assert!(!blind_items_meta.is_empty());
+    assert!(blind_items_meta[0].get("result").is_none());
+    assert!(blind_items_meta[0].get("machine_result").is_none());
+    assert!(blind_items_meta[0].get("evidence").is_none());
+
+    // Positive override without observable evidence is rejected.
+    let bad_override = client
+        .post(format!("{base}/api/records/{record_id}/override"))
+        .header("X-Callcraft-Token", token)
+        .json(&json!({
+            "item_id": "callback_verified",
+            "result": "pass",
+            "by": "Sgt. Lin",
+            "note": "No evidence cited"
+        }))
+        .send()
+        .expect("bad override");
+    assert_eq!(bad_override.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    // Positive override citing valid transcript evidence + note succeeds.
     let overridden: Value = client
         .post(format!("{base}/api/records/{record_id}/override"))
         .header("X-Callcraft-Token", token)
@@ -121,7 +175,8 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
             "item_id": "callback_verified",
             "result": "pass",
             "by": "Sgt. Lin",
-            "note": "Confirmed on radio"
+            "evidence": ["u7"],
+            "note": "Trainee read back callback number in u7"
         }))
         .send()
         .expect("override")
@@ -136,7 +191,19 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         1
     );
 
-    // Submit blind human grades matching machine_result on every item.
+    // Partial blind grade is rejected.
+    let partial_blind = client
+        .post(format!("{base}/api/records/{record_id}/blind-grade"))
+        .header("X-Callcraft-Token", token)
+        .json(&json!({
+            "grader": "Capt. Okafor",
+            "items": [{"item_id": "stay_on_line", "result": "fail"}],
+        }))
+        .send()
+        .expect("partial blind");
+    assert_eq!(partial_blind.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    // Complete blind grade matching machine_result on every item succeeds.
     let blind_items: Vec<Value> = overridden["report"]["evaluation"]["items"]
         .as_array()
         .expect("items")
@@ -166,16 +233,27 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         json!(true)
     );
 
-    // Reload record and check aggregate pilot metrics.
-    let fetched: Value = client
-        .get(format!("{base}/api/records/{record_id}"))
+    // Repeated finish on the live session id must be idempotent and preserve overrides & blind grade.
+    let repeated_finish: Value = client
+        .post(format!("{base}/api/sessions/{live_id}/finish"))
         .header("X-Callcraft-Token", token)
         .send()
-        .expect("get record")
+        .expect("repeat finish")
         .json()
-        .expect("get JSON");
-    assert_eq!(fetched["report"]["blind_grade"]["grader"], "Capt. Okafor");
+        .expect("repeat finish JSON");
+    assert_eq!(
+        repeated_finish["report"]["evaluation"]["human_overrides"]
+            .as_array()
+            .expect("preserved overrides")
+            .len(),
+        1
+    );
+    assert_eq!(
+        repeated_finish["report"]["blind_grade"]["grader"],
+        "Capt. Okafor"
+    );
 
+    // Listing now reveals overall score and aggregate pilot metrics.
     let metrics_listing: Value = client
         .get(format!("{base}/api/records"))
         .header("X-Callcraft-Token", token)
@@ -183,6 +261,7 @@ fn finished_sessions_persist_and_support_overrides_and_blind_grading() {
         .expect("metrics list")
         .json()
         .expect("metrics JSON");
+    assert!(metrics_listing["records"][0]["overall"].is_string());
     assert_eq!(
         metrics_listing["metrics"]["blind_graded_sessions"],
         json!(1)

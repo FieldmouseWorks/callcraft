@@ -5,8 +5,11 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
 use base64::Engine;
+use callcraft_server::packs::PackStore;
+use callcraft_server::providers::SettingsStore;
+use callcraft_server::records::RecordStore;
 use callcraft_server::speech::{SpeechConfig, stt_from_request, tts_from_request};
-use callcraft_server::start_with_config;
+use callcraft_server::{CallerConfig, start_with_stores};
 use serde_json::{Value, json};
 
 fn root() -> PathBuf {
@@ -89,7 +92,17 @@ fn voice_turn_uses_stt_and_tts() {
             .expect("tts config"),
         ),
     };
-    let (port, _handle) = start_with_config(0, token.to_string(), speech).expect("server starts");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (port, _handle) = start_with_stores(
+        0,
+        token.to_string(),
+        speech,
+        CallerConfig::default(),
+        SettingsStore::with_path(dir.path().join("adapters.json"), false),
+        PackStore::with_root(dir.path().join("packs")),
+        RecordStore::with_dir(dir.path().join("sessions")),
+    )
+    .expect("server starts");
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::blocking::Client::new();
 
@@ -127,8 +140,17 @@ fn voice_turn_uses_stt_and_tts() {
 #[test]
 fn voice_turn_requires_configuration() {
     let token = "test-token";
-    let (port, _handle) =
-        start_with_config(0, token.to_string(), SpeechConfig::default()).expect("server starts");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (port, _handle) = start_with_stores(
+        0,
+        token.to_string(),
+        SpeechConfig::default(),
+        CallerConfig::default(),
+        SettingsStore::with_path(dir.path().join("adapters.json"), false),
+        PackStore::with_root(dir.path().join("packs")),
+        RecordStore::with_dir(dir.path().join("sessions")),
+    )
+    .expect("server starts");
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::blocking::Client::new();
 

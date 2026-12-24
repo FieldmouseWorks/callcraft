@@ -6,12 +6,18 @@ use crate::scenario::{FORMAT_VERSION, Scenario};
 use crate::scoring::Evaluation;
 use crate::session::{RecordedEvent, Session, StageLatency, Utterance};
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cost {
     pub stt_usd: f64,
     pub llm_usd: f64,
     pub tts_usd: f64,
     pub total_usd: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unpriced_usage: bool,
 }
 
 impl Cost {
@@ -28,6 +34,18 @@ impl Cost {
     pub fn add_tts(&mut self, usd: f64) {
         self.tts_usd = round_usd(self.tts_usd + usd.max(0.0));
         self.recompute_total();
+    }
+
+    pub fn mark_unpriced(&mut self) {
+        self.unpriced_usage = true;
+    }
+
+    pub fn is_nonzero(&self) -> bool {
+        self.stt_usd > 0.0
+            || self.llm_usd > 0.0
+            || self.tts_usd > 0.0
+            || self.total_usd > 0.0
+            || self.unpriced_usage
     }
 
     fn recompute_total(&mut self) {
@@ -95,6 +113,26 @@ pub struct Report {
     pub latency_ms: Latency,
 }
 
+pub fn end_to_end_latencies_ms(stages: &[StageLatency]) -> Vec<u64> {
+    let voice: Vec<u64> = stages
+        .iter()
+        .filter(|stage| stage.stage == "voice_roundtrip")
+        .map(|stage| stage.ms)
+        .collect();
+    if !voice.is_empty() {
+        return voice;
+    }
+    let turns: Vec<u64> = stages
+        .iter()
+        .filter(|stage| stage.stage == "turn")
+        .map(|stage| stage.ms)
+        .collect();
+    if !turns.is_empty() {
+        return turns;
+    }
+    stages.iter().map(|stage| stage.ms).collect()
+}
+
 pub fn build(
     scenario: &Scenario,
     session: &Session,
@@ -102,10 +140,8 @@ pub fn build(
     log_jsonl: &str,
     context: &RunContext,
 ) -> Report {
-    let latencies = session
-        .latencies()
-        .map(|latency| latency.ms)
-        .collect::<Vec<_>>();
+    let stages: Vec<StageLatency> = session.latencies().cloned().collect();
+    let latencies = end_to_end_latencies_ms(&stages);
 
     Report {
         format_version: FORMAT_VERSION.to_string(),
@@ -125,7 +161,7 @@ pub fn build(
         evaluation,
         blind_grade: None,
         agreement: None,
-        stages: session.latencies().cloned().collect(),
+        stages,
         cost: session.cost.clone(),
         latency_ms: Latency {
             p50_ms: percentile_ms(&latencies, 0.50),

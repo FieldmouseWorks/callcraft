@@ -1,5 +1,8 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
+use crate::report::Report;
 use crate::scoring::{Evaluation, ItemStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -8,6 +11,8 @@ pub struct HumanOverride {
     pub result: ItemStatus,
     pub by: String,
     pub at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -47,17 +52,57 @@ pub struct AgreementSummary {
     pub disagreements: Vec<ItemDisagreement>,
 }
 
-/// Apply a human override to a rubric item. Retains `machine_result` untouched
-/// so blind human-vs-machine agreement remains unpolluted, and recomputes
-/// `critical_failures` and `overall` from the effective item results.
-pub fn apply_override(evaluation: &mut Evaluation, entry: HumanOverride) -> Result<(), String> {
+/// Apply a human override to a report's evaluation.
+///
+/// Retains `machine_result` untouched so blind human-vs-machine agreement
+/// remains unpolluted. Requires a non-empty reviewer, a non-empty observation
+/// note, and for positive (`pass`) overrides requires observable evidence in
+/// the report's transcript or recorded events.
+pub fn apply_override(report: &mut Report, mut entry: HumanOverride) -> Result<(), String> {
     if entry.result == ItemStatus::NeedsHuman {
         return Err("override result must be 'pass' or 'fail'".to_string());
     }
     if entry.by.trim().is_empty() {
         return Err("override 'by' reviewer name must not be empty".to_string());
     }
-    let Some(item) = evaluation
+    let note = entry
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    if note.is_none() {
+        return Err("override requires a non-empty observation note".to_string());
+    }
+
+    let valid_evidence: BTreeSet<String> = report
+        .transcript
+        .iter()
+        .map(|utterance| utterance.id.clone())
+        .chain(report.events.iter().map(|event| format!("event:{event}")))
+        .collect();
+
+    let mut normalized_evidence = Vec::new();
+    for raw in &entry.evidence {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !valid_evidence.contains(trimmed) {
+            return Err(format!(
+                "override evidence '{trimmed}' is not present in this session's transcript or recorded events"
+            ));
+        }
+        if !normalized_evidence
+            .iter()
+            .any(|existing| existing == trimmed)
+        {
+            normalized_evidence.push(trimmed.to_string());
+        }
+    }
+    entry.evidence = normalized_evidence;
+
+    let Some(item) = report
+        .evaluation
         .items
         .iter_mut()
         .find(|item| item.id == entry.item_id)
@@ -65,15 +110,30 @@ pub fn apply_override(evaluation: &mut Evaluation, entry: HumanOverride) -> Resu
         return Err(format!("unknown rubric item '{}'", entry.item_id));
     };
 
+    if entry.result == ItemStatus::Pass && entry.evidence.is_empty() && item.evidence.is_empty() {
+        return Err(
+            "positive override requires observable evidence (cite transcript utterance id(s) or recorded event(s))"
+                .to_string(),
+        );
+    }
+
+    for ev in &entry.evidence {
+        if !item.evidence.contains(ev) {
+            item.evidence.push(ev.clone());
+        }
+    }
+
     item.result = entry.result;
     item.overridden_by = Some(entry.by.clone());
 
-    evaluation
+    report
+        .evaluation
         .human_overrides
         .retain(|existing| existing.item_id != entry.item_id);
-    evaluation.human_overrides.push(entry);
+    report.evaluation.human_overrides.push(entry);
 
-    evaluation.critical_failures = evaluation
+    report.evaluation.critical_failures = report
+        .evaluation
         .items
         .iter()
         .filter(|item| {
@@ -85,7 +145,7 @@ pub fn apply_override(evaluation: &mut Evaluation, entry: HumanOverride) -> Resu
         .map(|item| item.id.clone())
         .collect();
 
-    evaluation.overall = if evaluation.critical_failures.is_empty() {
+    report.evaluation.overall = if report.evaluation.critical_failures.is_empty() {
         ItemStatus::Pass
     } else {
         ItemStatus::Fail
@@ -94,7 +154,7 @@ pub fn apply_override(evaluation: &mut Evaluation, entry: HumanOverride) -> Resu
     Ok(())
 }
 
-/// Compare deterministic machine item results against a blind human grade.
+/// Compare deterministic machine item results against a complete blind human grade.
 pub fn compute_agreement(
     evaluation: &Evaluation,
     blind: &BlindGrade,
@@ -103,10 +163,10 @@ pub fn compute_agreement(
         return Err("grader name must not be empty".to_string());
     }
     if blind.items.is_empty() {
-        return Err("blind grade must include at least one item".to_string());
+        return Err("blind grade must include every rubric item".to_string());
     }
 
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     let mut comparable_items = 0usize;
     let mut agreed_items = 0usize;
     let mut critical_comparable = 0usize;
@@ -152,6 +212,19 @@ pub fn compute_agreement(
                 critical_agreed += 1;
             }
         }
+    }
+
+    let missing: Vec<&str> = evaluation
+        .items
+        .iter()
+        .map(|item| item.id.as_str())
+        .filter(|id| !seen.contains(id))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "blind grade is incomplete; missing rubric item(s): {}",
+            missing.join(", ")
+        ));
     }
 
     let agreement_rate = if comparable_items == 0 {

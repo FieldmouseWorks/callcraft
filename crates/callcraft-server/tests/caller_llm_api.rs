@@ -2,9 +2,11 @@ use std::path::PathBuf;
 
 use axum::routing::post;
 use axum::{Json, Router};
-use callcraft_server::providers::config_from_request;
+use callcraft_server::packs::PackStore;
+use callcraft_server::providers::{SettingsStore, config_from_request};
+use callcraft_server::records::RecordStore;
 use callcraft_server::speech::SpeechConfig;
-use callcraft_server::start_with_adapters;
+use callcraft_server::start_with_stores;
 use serde_json::{Value, json};
 
 fn root() -> PathBuf {
@@ -71,7 +73,8 @@ fn create_session(client: &reqwest::blocking::Client, base: &str, token: &str) -
         .to_string()
 }
 
-fn start_with_mock(chat_port: u16) -> (u16, String) {
+fn start_with_mock(chat_port: u16) -> (u16, String, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("tempdir");
     let token = "test-token".to_string();
     let caller = config_from_request(
         "openai-compatible",
@@ -80,15 +83,23 @@ fn start_with_mock(chat_port: u16) -> (u16, String) {
         None,
     )
     .expect("caller config");
-    let (port, _handle) = start_with_adapters(0, token.clone(), SpeechConfig::default(), caller)
-        .expect("server starts");
-    (port, token)
+    let (port, _handle) = start_with_stores(
+        0,
+        token.clone(),
+        SpeechConfig::default(),
+        caller,
+        SettingsStore::with_path(dir.path().join("adapters.json"), false),
+        PackStore::with_root(dir.path().join("packs")),
+        RecordStore::with_dir(dir.path().join("sessions")),
+    )
+    .expect("server starts");
+    (port, token, dir)
 }
 
 #[test]
 fn llm_caller_selects_an_authored_fact() {
     let chat_port = spawn(Router::new().route("/v1/chat/completions", post(chat_selects_address)));
-    let (port, token) = start_with_mock(chat_port);
+    let (port, token, _dir) = start_with_mock(chat_port);
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::blocking::Client::new();
 
@@ -122,7 +133,7 @@ fn llm_caller_selects_an_authored_fact() {
 #[test]
 fn invalid_llm_choice_falls_back_and_counts_drift() {
     let chat_port = spawn(Router::new().route("/v1/chat/completions", post(chat_invents_fact)));
-    let (port, token) = start_with_mock(chat_port);
+    let (port, token, _dir) = start_with_mock(chat_port);
     let base = format!("http://127.0.0.1:{port}");
     let client = reqwest::blocking::Client::new();
 

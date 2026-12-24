@@ -148,6 +148,9 @@ fn match_anchor(
     utterances: &[&Utterance],
 ) -> (bool, Vec<String>) {
     if let Some(pattern) = &anchor.transcript_regex {
+        if pattern.trim().is_empty() {
+            return (false, Vec::new());
+        }
         let Ok(regex) = Regex::new(pattern) else {
             return (false, Vec::new());
         };
@@ -207,6 +210,9 @@ fn match_anchor(
     }
 
     if let Some(event) = &anchor.event {
+        if event.trim().is_empty() {
+            return (false, Vec::new());
+        }
         let found = session.events().any(|recorded| recorded == event);
         return (
             found,
@@ -228,16 +234,34 @@ fn value_in_utterance(value: &str, text: &str) -> bool {
         return text_digits.contains(&value_digits);
     }
 
-    let tokens = tokens(value);
-    if tokens.is_empty() {
+    let all_tokens = tokens(value);
+    if all_tokens.is_empty() {
         return false;
     }
     let normalized = normalize(text);
-    let hits = tokens
+
+    // Every numeric or unit token (e.g. "309", "4b", "1234") must match verbatim
+    // so wrong house or apartment numbers cannot pass verification.
+    let (numeric_tokens, word_tokens): (Vec<&String>, Vec<&String>) = all_tokens
+        .iter()
+        .partition(|token| token.chars().any(|ch| ch.is_ascii_digit()));
+
+    if !numeric_tokens
+        .iter()
+        .all(|token| word_regex(token).is_match(&normalized))
+    {
+        return false;
+    }
+
+    if word_tokens.is_empty() {
+        return !numeric_tokens.is_empty();
+    }
+
+    let word_hits = word_tokens
         .iter()
         .filter(|token| word_regex(token).is_match(&normalized))
         .count();
-    hits >= 2.min(tokens.len())
+    word_hits >= 2.min(word_tokens.len())
 }
 
 fn tokens(value: &str) -> Vec<String> {
