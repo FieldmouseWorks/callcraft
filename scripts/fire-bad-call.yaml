@@ -1,0 +1,6 @@
+scenario: structure-fire-001
+turns:
+  - text: "Nine one one, what's happening?"
+  - text: "Where is the fire located?"
+  - text: "Okay, fire trucks are coming."
+  - text: "What's your phone number?"

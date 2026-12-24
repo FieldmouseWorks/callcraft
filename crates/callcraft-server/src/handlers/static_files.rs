@@ -1,6 +1,11 @@
 use axum::Json;
-use axum::http::header;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
+use serde_json::json;
+
+use crate::AppState;
+use crate::auth::{TokenQuery, auth_guard, error_response};
 
 const INDEX_HTML: &str = include_str!("../../../../web/index.html");
 const APP_JS: &str = include_str!("../../../../web/app.js");
@@ -63,9 +68,62 @@ pub(crate) async fn styles() -> Response {
 }
 
 pub(crate) async fn health() -> Json<serde_json::Value> {
-    Json(serde_json::json!({"ok": true, "service": "callcraft-server"}))
+    Json(json!({"ok": true, "service": "callcraft-server"}))
 }
 
-pub(crate) async fn example() -> Json<serde_json::Value> {
-    Json(serde_json::json!({"ok": true, "yaml": crate::EXAMPLE_SCENARIO}))
+pub(crate) async fn example(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Response {
+    if let Some(response) = auth_guard(&state, &headers, &query) {
+        return response;
+    }
+    Json(json!({"ok": true, "yaml": crate::EXAMPLE_SCENARIO})).into_response()
+}
+
+pub(crate) async fn examples_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Response {
+    if let Some(response) = auth_guard(&state, &headers, &query) {
+        return response;
+    }
+    let examples: Vec<_> = crate::BUNDLED_EXAMPLES
+        .iter()
+        .map(|example| {
+            json!({
+                "id": example.id,
+                "title": example.title,
+                "incident_type": example.incident_type,
+                "difficulty": example.difficulty,
+            })
+        })
+        .collect();
+    Json(json!({"ok": true, "examples": examples})).into_response()
+}
+
+pub(crate) async fn example_by_id(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Response {
+    if let Some(response) = auth_guard(&state, &headers, &query) {
+        return response;
+    }
+    match crate::BUNDLED_EXAMPLES
+        .iter()
+        .find(|example| example.id == id)
+    {
+        Some(example) => Json(json!({
+            "ok": true,
+            "id": example.id,
+            "title": example.title,
+            "yaml": example.yaml,
+        }))
+        .into_response(),
+        None => error_response(StatusCode::NOT_FOUND, "example scenario not found"),
+    }
 }

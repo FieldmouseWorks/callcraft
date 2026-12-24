@@ -1,0 +1,14 @@
+scenario: welfare-check-001
+turns:
+  - text: "Nine one one, how can I help you today?"
+  - text: "What is the address and apartment number?"
+  - text: "I have 309 Birchwood Court, Apartment 4B, Meadowview — is that right?"
+  - text: "What is your phone number to call back?"
+  - text: "Confirming 555-0167."
+  - event: language_line_offered
+  - text: "When was the last time you saw him?"
+  - text: "Does he have any medical conditions or live alone?"
+  - text: "Are there any weapons or safety threats that you know of?"
+  - text: "Is the door locked or does a manager have a key?"
+  - text: "Can you wait in the lobby to meet the officers?"
+  - event: welfare_check_dispatched

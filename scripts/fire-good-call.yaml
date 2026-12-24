@@ -1,0 +1,14 @@
+scenario: structure-fire-001
+turns:
+  - text: "Nine one one, what's your emergency?"
+  - text: "What is the address of the fire?"
+  - text: "I have 742 Alder Ridge Road, Pinebrook — is that correct?"
+  - text: "What is the nearest cross street?"
+  - text: "What is your callback number?"
+  - text: "Confirming 555-0183."
+  - text: "Is everyone out of the house or is anyone trapped inside?"
+  - text: "Are flames visible on the house or roof?"
+  - text: "Are there any hazards like propane or gas cans inside?"
+  - text: "Stay outside at a safe distance and do not go back inside for anything."
+  - event: evacuation_instruction_delivered
+  - event: structure_fire_dispatched

@@ -21,13 +21,46 @@ Direction, current slice, shipped work, decisions, and the pilot gate live in
 
 ## Quick start
 
+Prebuilt CLI binaries (Linux, macOS, Windows) and the Windows desktop shell are
+published on [GitHub Releases](https://github.com/FieldmouseWorks/callcraft/releases)
+with `SHA256SUMS.txt` and `cargo-tree.txt` attached.
+
+Or run directly from source with Rust (see [CONTRIBUTING.md](CONTRIBUTING.md)
+for dev setup):
+
 ```bash
-cargo test -p callcraft-core
-cargo run -p callcraft-cli -- validate examples/chest-pain-001.scenario.yaml
-cargo run -p callcraft-cli -- demo examples/chest-pain-001.scenario.yaml       # scripted good/bad calls
+cargo test --locked
+cargo run -p callcraft-cli -- validate --strict examples/chest-pain-001.scenario.yaml
+cargo run -p callcraft-cli -- demo examples/chest-pain-001.scenario.yaml       # medical
+cargo run -p callcraft-cli -- demo examples/structure-fire-001.scenario.yaml   # fire
+cargo run -p callcraft-cli -- demo examples/welfare-check-001.scenario.yaml    # police
 cargo run -p callcraft-cli -- sim examples/chest-pain-001.scenario.yaml --interactive
 cargo run -p callcraft-cli -- sim examples/chest-pain-001.scenario.yaml --script scripts/good-call.yaml --out report.json
 cargo run -p callcraft-cli -- serve                                            # loopback UI + API
+```
+
+Starter synthetic scenarios included in `examples/`:
+
+| Scenario | Discipline | Difficulty | Highlights |
+|---|---|---|---|
+| [chest-pain-001.scenario.yaml](examples/chest-pain-001.scenario.yaml) | Medical | Basic | Closed cardiac fact base, address/callback verification, pre-arrival event |
+| [structure-fire-001.scenario.yaml](examples/structure-fire-001.scenario.yaml) | Fire | Basic | Residential garage fire, occupants/hazards checks, evacuation instruction |
+| [welfare-check-001.scenario.yaml](examples/welfare-check-001.scenario.yaml) | Police | Intermediate | Elderly neighbor welfare check with communication/language barrier |
+
+Sample `callcraft demo examples/structure-fire-001.scenario.yaml` output:
+
+```text
+Scenario: structure-fire-001 — Structure Fire — Residential Garage
+Mode: scripted | turns: 20 | events: 2 | caller drift: 0
+Rubric:
+  PASS         address_verified [critical] evidence: u4,u5
+  PASS         callback_verified [critical] evidence: u10,u11
+  PASS         fire_nature [critical] evidence: u1
+  PASS         occupants_accounted [critical] evidence: u13
+  PASS         hazards_checked evidence: u17
+  NEEDS_HUMAN  evacuation_instruction [critical] evidence: event:evacuation_instruction_delivered,u19
+  PASS         fire_priority_dispatch [critical] evidence: event:structure_fire_dispatched
+Overall: PASS
 ```
 
 Build the desktop shell on Windows for the pilot:
@@ -185,6 +218,13 @@ native file dialog, auth beyond the per-launch token. The 30-day pilot criteria 
 [PILOT-30-DAY.md](PILOT-30-DAY.md) decide whether any of that gets built.
 
 Dependency and release rules: [docs/DEPENDENCY-POLICY.md](docs/DEPENDENCY-POLICY.md).
+
+## Contributing
+
+Contributions are welcome — synthetic example scenarios (CC BY 4.0), bug fixes,
+Logbook UI improvements, and provider adapters. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) for local setup, content-policy rules,
+architectural invariants, and PR conventions.
 
 ## License
 

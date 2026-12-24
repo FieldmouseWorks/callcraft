@@ -112,6 +112,10 @@ extraction, library search/tags, CSV, geography picker, or client polish.
   and `SHA256SUMS.txt`.
 - Structured GitHub issue templates (bug report, synthetic scenario proposal,
   feature/adapter proposal) enforcing the content-policy boundary.
+- Contributor onboarding guide (`CONTRIBUTING.md`) and updated `README.md`
+  quickstart with starter examples across medical, fire, and police
+  (`chest-pain-001`, `structure-fire-001`, `welfare-check-001`) plus
+  multi-example selection in Prepare, Author, and `callcraft demo`.
 
 ### Core, UI, and hygiene bug sweep
 

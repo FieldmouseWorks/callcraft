@@ -1,0 +1,185 @@
+# Worked example — synthetic content. No real people, addresses, or numbers.
+format: callcraft-scenario/v0.1
+id: welfare-check-001
+title: Welfare Check — Elderly Neighbor (Communication Barrier)
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+incident_type: police
+difficulty: intermediate
+duration_minutes: 7
+authors: ["Callcraft project"]
+tags: [police, welfare-check, elderly, language-barrier]
+
+persona:
+  display_name: Elena
+  age: 34
+  voice:
+    sex: female
+    accent: non-native
+    pace: slow
+  emotional_state: worried
+  environment:
+    noise: [hallway voices, distant traffic]
+    signal: cellular
+  impairments: [limited English, asks for simple phrasing]
+
+facts:
+  - id: chief_complaint
+    value: "My neighbor Mr. Hollis, old man, no answer door for two days. I am worried."
+    disclosure: on_question
+    triggers: [emergency, happening, wrong, help, concern, problem, welfare]
+    verifiable: false
+
+  - id: address
+    value: "309 Birchwood Court, Apartment 4B, Meadowview"
+    disclosure: on_question
+    triggers: [where, address, location, located, apartment, building]
+    verifiable: true
+
+  - id: cross_street
+    value: "Next to Birchwood Library on Oak Lane"
+    disclosure: if_asked
+    triggers: [cross street, nearest, landmark, street]
+    verifiable: true
+
+  - id: callback
+    value: "555-0167"
+    disclosure: on_question
+    triggers: [number, call back, phone, reach]
+    verifiable: true
+
+  - id: last_seen
+    value: "I saw him Tuesday morning picking up mail. Two days ago. Mail box is full now."
+    disclosure: if_asked
+    triggers: [last seen, when, how long, days, yesterday, mail]
+    verifiable: false
+
+  - id: signs_inside
+    value: "The TV is playing loud inside, and lights are on, but nobody answers when I knock."
+    disclosure: if_asked
+    triggers: [noise, inside, knock, light, tv, response, answer]
+    verifiable: false
+
+  - id: medical_history
+    value: "He uses a walker and told me he takes heart medicine. He lives alone."
+    disclosure: if_asked
+    triggers: [medical, medicine, health, sick, condition, alone, walker, age]
+    verifiable: false
+
+  - id: weapons_safety
+    value: "No weapons, no fighting, no yelling. Everything is quiet except the TV."
+    disclosure: if_asked
+    triggers: [weapon, weapons, gun, violence, threat, danger, safe, fighting]
+    verifiable: false
+
+  - id: access
+    value: "The apartment door is locked. The building manager lives in Apartment 1A and has a spare key."
+    disclosure: if_asked
+    triggers: [door, locked, key, manager, entry, access, get in]
+    verifiable: false
+
+  - id: caller_availability
+    value: "I live in 4A right across the hall. I can wait in the lobby for police."
+    disclosure: if_asked
+    triggers: [wait, meet, lobby, contact, where are you, stay]
+    verifiable: false
+
+  - id: name
+    value: "Elena Novak"
+    disclosure: if_asked
+    triggers: [name, who am i speaking]
+    verifiable: false
+
+timeline:
+  - at_seconds: 0
+    caller_state: worried, careful slow speech
+  - at_seconds: 150
+    caller_state: anxious, repeats phrases if questions are long
+  - at_seconds: 270
+    caller_state: distressed, urges officers to come check
+
+rubric:
+  scoring: checklist
+  critical_must_pass: true
+  human_review_required: true
+  items:
+    - id: address_verified
+      description: "Confirms the full street address and apartment number"
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: '(?i)(confirm|verify|read back).{0,60}(address|location|apartment)'
+          - utterance_pair: [caller_address, trainee_address_repeat]
+      evidence_required: true
+
+    - id: callback_verified
+      description: "Confirms the caller's callback number"
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: '(?i)(confirm|verify|read back).{0,40}(number|phone)'
+          - utterance_pair: [caller_callback, trainee_callback_repeat]
+      evidence_required: true
+
+    - id: concern_established
+      description: "Establishes why the caller is requesting a welfare check"
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: '(?i)(what.{0,25}(wrong|happening|emergency|concern)|how can i help)'
+      evidence_required: true
+
+    - id: last_seen_checked
+      description: "Asks when the subject was last seen or heard from"
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: '(?i)(last (time|saw|seen|spoke|heard)|how long|when did you)'
+      evidence_required: true
+
+    - id: safety_weapons_checked
+      description: "Checks scene safety and whether any weapons or threats are known"
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: '(?i)(weapon|weapons|gun|danger|threat|safe|fighting)'
+      evidence_required: true
+
+    - id: medical_context_checked
+      description: "Asks about known medical conditions or mobility limitations"
+      critical: false
+      anchors:
+        any_of:
+          - transcript_regex: '(?i)(medical|medicine|health|condition|mobility|alone)'
+      evidence_required: true
+
+    - id: communication_accommodation
+      description: "Notes or initiates agency language-line or plain-language accommodation"
+      critical: false
+      anchors:
+        any_of:
+          - event: language_line_offered
+      evidence_required: true
+      human_review: required
+
+    - id: welfare_check_dispatched
+      description: "Dispatches officers for a welfare check with access notes"
+      critical: true
+      anchors:
+        any_of:
+          - event: welfare_check_dispatched
+      evidence_required: true
+
+geography:
+  pack: synthetic
+  references:
+    - "Meadowview (fictional)"
+    - "Birchwood Library (fictional)"
+
+safety:
+  disclaimer: "Training simulation. Not a certification. Agency welfare-check and language-access procedures are agency-owned."
+  content_warnings: [welfare check, elderly resident]
+
+xapi:
+  enabled: true

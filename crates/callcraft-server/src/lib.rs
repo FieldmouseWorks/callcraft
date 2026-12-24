@@ -26,7 +26,39 @@ use callcraft_core::CallerEngine;
 use callcraft_core::scenario::Scenario;
 use callcraft_core::session::Session;
 
-const EXAMPLE_SCENARIO: &str = include_str!("../../../examples/chest-pain-001.scenario.yaml");
+pub(crate) struct BundledExample {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub incident_type: &'static str,
+    pub difficulty: &'static str,
+    pub yaml: &'static str,
+}
+
+pub(crate) const BUNDLED_EXAMPLES: &[BundledExample] = &[
+    BundledExample {
+        id: "chest-pain-001",
+        title: "Chest Pain — Adult, Alone at Home",
+        incident_type: "medical",
+        difficulty: "basic",
+        yaml: include_str!("../../../examples/chest-pain-001.scenario.yaml"),
+    },
+    BundledExample {
+        id: "structure-fire-001",
+        title: "Structure Fire — Residential Garage",
+        incident_type: "fire",
+        difficulty: "basic",
+        yaml: include_str!("../../../examples/structure-fire-001.scenario.yaml"),
+    },
+    BundledExample {
+        id: "welfare-check-001",
+        title: "Welfare Check — Elderly Neighbor (Communication Barrier)",
+        incident_type: "police",
+        difficulty: "intermediate",
+        yaml: include_str!("../../../examples/welfare-check-001.scenario.yaml"),
+    },
+];
+
+const EXAMPLE_SCENARIO: &str = BUNDLED_EXAMPLES[0].yaml;
 
 #[derive(Clone)]
 struct AppState {
@@ -158,6 +190,11 @@ fn app(state: AppState) -> Router {
         .route("/styles.css", get(handlers::static_files::styles))
         .route("/api/health", get(handlers::static_files::health))
         .route("/api/example", get(handlers::static_files::example))
+        .route("/api/examples", get(handlers::static_files::examples_list))
+        .route(
+            "/api/examples/{id}",
+            get(handlers::static_files::example_by_id),
+        )
         .route("/api/validate", post(handlers::scenario::validate))
         .route("/api/voice/status", get(handlers::speech::voice_status))
         .route("/api/providers", get(handlers::providers::providers_list))
