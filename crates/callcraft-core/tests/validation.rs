@@ -61,47 +61,87 @@ fn content_policy_warns_and_strict_rejects() {
 
 #[test]
 fn rejects_empty_anchors() {
-    let base = read("fixtures/valid/minimal.yaml");
-
-    let empty_object = base.replace(
-        "      anchors:\n        any_of:\n          - transcript_regex: \"(?i)address\"",
-        "      anchors: {}",
-    );
+    let empty_object = r#"
+format: callcraft-scenario/v0.1
+id: empty-anchors-001
+title: Empty Anchors Object
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors: {}
+safety:
+  disclaimer: "Training simulation."
+"#;
     assert!(
-        validate_yaml(&empty_object, false).is_err(),
+        validate_yaml(empty_object, false).is_err(),
         "anchors: {{}} must fail validation"
     );
 
-    let empty_any_of = base.replace(
-        "      anchors:\n        any_of:\n          - transcript_regex: \"(?i)address\"",
-        "      anchors:\n        any_of: []",
-    );
+    let empty_any_of = r#"
+format: callcraft-scenario/v0.1
+id: empty-any-of-001
+title: Empty Any Of
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of: []
+safety:
+  disclaimer: "Training simulation."
+"#;
     assert!(
-        validate_yaml(&empty_any_of, false).is_err(),
+        validate_yaml(empty_any_of, false).is_err(),
         "anchors: {{ any_of: [] }} must fail validation"
     );
 }
 
 #[test]
 fn validates_second_element_of_utterance_pair() {
-    let base = read("fixtures/valid/minimal.yaml");
+    let base = read("fixtures/valid/minimal.yaml").replace("\r\n", "\n");
 
     let valid_repeat = base.replace(
         "- transcript_regex: \"(?i)address\"",
         "- utterance_pair: [caller_address, trainee_address_repeat]",
     );
+    assert_ne!(valid_repeat, base);
     validate_yaml(&valid_repeat, false).expect("valid repeat pair should pass");
 
     let valid_confirm = base.replace(
         "- transcript_regex: \"(?i)address\"",
         "- utterance_pair: [caller_address, trainee_address_confirm]",
     );
+    assert_ne!(valid_confirm, base);
     validate_yaml(&valid_confirm, false).expect("valid confirm pair should pass");
 
     let bad_second = base.replace(
         "- transcript_regex: \"(?i)address\"",
         "- utterance_pair: [caller_address, anything]",
     );
+    assert_ne!(bad_second, base);
     assert!(
         validate_yaml(&bad_second, false).is_err(),
         "utterance_pair with non-trainee second element must fail"
@@ -111,6 +151,7 @@ fn validates_second_element_of_utterance_pair() {
         "- transcript_regex: \"(?i)address\"",
         "- utterance_pair: [caller_address, trainee_nonexistent_repeat]",
     );
+    assert_ne!(unknown_second_fact, base);
     assert!(
         validate_yaml(&unknown_second_fact, false).is_err(),
         "utterance_pair second element referencing unknown fact must fail"
