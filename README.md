@@ -27,7 +27,7 @@ with `SHA256SUMS.txt` and per-target `cargo-tree-*.txt` dependency trees
 attached. Each archive bundles `examples/` and `scripts/` so you can unpack it
 and run `./callcraft demo examples/chest-pain-001.scenario.yaml` directly
 (replace `cargo run -p callcraft-cli --` below with `./callcraft` or
-`callcraft.exe`).
+`.\callcraft.exe`).
 
 Or run directly from source with Rust (see [CONTRIBUTING.md](CONTRIBUTING.md)
 for dev setup):
