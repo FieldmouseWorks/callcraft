@@ -230,6 +230,15 @@ safety:
         "zero-width alternative (?i)\\b(hello|) must fail validation"
     );
 
+    let zero_width_underscore = empty_regex.replace(
+        "transcript_regex: \"\"",
+        "transcript_regex: \"\\\\b([a-z0-9]+|)\"",
+    );
+    assert!(
+        validate_yaml(&zero_width_underscore, false).is_err(),
+        "zero-width alternative \\b([a-z0-9]+|) must fail validation"
+    );
+
     let multi_kind_anchor = r#"
 format: callcraft-scenario/v0.1
 id: multi-kind-anchor-001

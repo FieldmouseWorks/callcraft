@@ -185,7 +185,7 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
                             "rubric item '{}': invalid transcript_regex: {err}",
                             item.id
                         )),
-                        Ok(regex) if matches_zero_width(&regex) => problems.push(format!(
+                        Ok(regex) if matches_zero_width(pattern, &regex) => problems.push(format!(
                             "rubric item '{}': transcript_regex must not match empty or zero-width text",
                             item.id
                         )),
@@ -231,19 +231,90 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
     problems
 }
 
-fn matches_zero_width(regex: &Regex) -> bool {
+/// Detect whether a regex can produce a zero-width match at any position.
+///
+/// Rust's `regex` engine has no lookarounds or backreferences, so any zero-width
+/// match on a non-empty string must come from a zero-width path guarded by
+/// boundary/line assertions (`\b`, `\B`, `\A`, `\z`, `^`, `$`). Relaxing those
+/// assertions outside character classes and testing `is_match("")` detects every
+/// zero-width branch structurally without relying on fixed probe strings.
+fn matches_zero_width(pattern: &str, regex: &Regex) -> bool {
     if regex.is_match("") {
         return true;
     }
-    for probe in ["a", " a ", "hello world", "123", "!"] {
-        if regex
-            .find_iter(probe)
-            .any(|matched| matched.as_str().is_empty())
-        {
-            return true;
+    let stripped = strip_zero_width_assertions(pattern);
+    Regex::new(&stripped).is_ok_and(|relaxed| relaxed.is_match(""))
+}
+
+fn strip_zero_width_assertions(pattern: &str) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut i = 0usize;
+    let mut class_depth = 0usize;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\\' {
+            if i + 1 < chars.len() {
+                let next = chars[i + 1];
+                if class_depth == 0 && matches!(next, 'b' | 'B' | 'A' | 'z') {
+                    i += 2;
+                    // Handle Unicode boundary syntax like \b{start}, \b{end-half}.
+                    if next == 'b' && i < chars.len() && chars[i] == '{' {
+                        while i < chars.len() && chars[i] != '}' {
+                            i += 1;
+                        }
+                        if i < chars.len() {
+                            i += 1;
+                        }
+                    }
+                    out.push_str("(?:)");
+                    continue;
+                }
+                out.push(ch);
+                out.push(next);
+                i += 2;
+                continue;
+            }
+            out.push(ch);
+            i += 1;
+            continue;
         }
+
+        if ch == '[' {
+            class_depth += 1;
+            out.push(ch);
+            i += 1;
+            // Leading `]` or `^]` inside a character class is literal, not closing.
+            if i < chars.len() && chars[i] == '^' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == ']' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+
+        if ch == ']' && class_depth > 0 {
+            class_depth -= 1;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+
+        if class_depth == 0 && matches!(ch, '^' | '$') {
+            out.push_str("(?:)");
+            i += 1;
+            continue;
+        }
+
+        out.push(ch);
+        i += 1;
     }
-    false
+
+    out
 }
 
 fn content_policy(scenario: &Scenario) -> Vec<String> {

@@ -361,8 +361,8 @@
 
   function phraseToBoundaryPattern(phrase) {
     const escaped = escapeRegexLiteral(phrase);
-    const startWord = /^[A-Za-z0-9_]/.test(phrase);
-    const endWord = /[A-Za-z0-9_]$/.test(phrase);
+    const startWord = /^[\p{L}\p{N}_]/u.test(phrase);
+    const endWord = /[\p{L}\p{N}_]$/u.test(phrase);
     return `${startWord ? "\\b" : ""}${escaped}${endWord ? "\\b" : ""}`;
   }
 
