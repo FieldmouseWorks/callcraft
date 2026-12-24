@@ -437,11 +437,11 @@ async function toggleRecording() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     acquiredStream = stream;
-    recorderStarting = false;
     if (myGen !== sessionGeneration || targetSessionId !== sessionId || finished || recordingAborted) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
+    recorderStarting = false;
     activeStreams.add(stream);
     const localChunks = [];
     const currentRecorder = new MediaRecorder(stream);

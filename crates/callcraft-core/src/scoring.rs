@@ -181,8 +181,8 @@ fn match_anchor(
             .filter(|utterance| utterance.speaker == Speaker::Trainee)
             .filter(|utterance| {
                 regex
-                    .find(&utterance.text)
-                    .is_some_and(|matched| !matched.as_str().is_empty())
+                    .find_iter(&utterance.text)
+                    .any(|matched| !matched.as_str().is_empty())
             })
             .map(|utterance| utterance.id.clone())
             .collect::<Vec<_>>();
@@ -306,7 +306,7 @@ fn phone_runs(text: &str) -> Vec<String> {
     runs
 }
 
-fn is_filler_token(token: &str) -> bool {
+fn is_unit_label(token: &str) -> bool {
     matches!(
         token,
         "apt" | "apartment" | "unit" | "suite" | "ste" | "bldg" | "building"
@@ -316,14 +316,26 @@ fn is_filler_token(token: &str) -> bool {
 fn significant_tokens(value: &str) -> Vec<String> {
     let all: Vec<String> = value
         .to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
+        .split(|c: char| !c.is_alphanumeric())
         .filter(|token| !token.is_empty())
         .map(str::to_string)
         .collect();
-    let filtered: Vec<String> = all
-        .iter()
-        .filter(|token| !is_filler_token(token))
-        .cloned()
-        .collect();
-    if filtered.is_empty() { all } else { filtered }
+    // Collapse interchangeable unit labels ("Apartment 4B" == "Apt 4B") only when
+    // directly followed by a unit token containing a digit, preserving street names
+    // like "Ste Marie Lane".
+    let mut normalized = Vec::with_capacity(all.len());
+    for (index, token) in all.iter().enumerate() {
+        let next_has_digit = all
+            .get(index + 1)
+            .is_some_and(|next| next.chars().any(|ch| ch.is_ascii_digit()));
+        if is_unit_label(token) && next_has_digit {
+            continue;
+        }
+        normalized.push(token.clone());
+    }
+    if normalized.is_empty() {
+        all
+    } else {
+        normalized
+    }
 }

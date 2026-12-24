@@ -455,11 +455,74 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
         "wrong single-letter direction (S vs N) must fail verification"
     );
 
-    // Unrelated words ("strapped", "nonsmoker", "begun", "When did you call?") must not pass.
+    // Unicode street names and "Ste" as a street name (not a unit label) must be verified accurately.
+    let mut unicode_sc = chest.clone();
+    unicode_sc
+        .facts
+        .iter_mut()
+        .find(|f| f.id == "address")
+        .expect("address fact")
+        .value = callcraft_core::scenario::FactValue::Text("1234 北路".to_string());
+    let mut unicode_bad = callcraft_core::session::Session::new(&unicode_sc, "test", started_at());
+    unicode_bad.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "1234 北路".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    unicode_bad.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 1234 南街.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    assert_eq!(
+        scoring::evaluate(&unicode_sc, &unicode_bad)
+            .items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "wrong Unicode street name must fail verification"
+    );
+
+    let mut ste_sc = chest.clone();
+    ste_sc
+        .facts
+        .iter_mut()
+        .find(|f| f.id == "address")
+        .expect("address fact")
+        .value = callcraft_core::scenario::FactValue::Text("1234 Ste Marie Lane".to_string());
+    let mut ste_bad = callcraft_core::session::Session::new(&ste_sc, "test", started_at());
+    ste_bad.add_utterance(
+        callcraft_core::session::Speaker::Caller,
+        "1234 Ste Marie Lane".to_string(),
+        0,
+        vec!["address".to_string()],
+    );
+    ste_bad.add_utterance(
+        callcraft_core::session::Speaker::Trainee,
+        "Confirming 1234 Marie Lane.".to_string(),
+        1_000,
+        Vec::new(),
+    );
+    assert_eq!(
+        scoring::evaluate(&ste_sc, &ste_bad)
+            .items
+            .iter()
+            .find(|i| i.id == "address_verified")
+            .expect("address_verified")
+            .machine_result,
+        ItemStatus::Fail,
+        "'Ste' in street name 'Ste Marie Lane' must not be dropped"
+    );
+
+    // Unrelated words ("strapped", "nonsmoker", "Do you smoke?", "begun", "one last time") must not pass.
     let mut fire_sub = callcraft_core::session::Session::new(&fire, "test", started_at());
     fire_sub.add_utterance(
         callcraft_core::session::Speaker::Trainee,
-        "We are strapped for time. Is there a nonsmoker there?".to_string(),
+        "We are strapped for time. Is there a nonsmoker there? Do you smoke?".to_string(),
         0,
         Vec::new(),
     );
@@ -480,13 +543,14 @@ fn verification_rejects_unconfirmed_statements_and_wrong_numbers() {
             .expect("fire_nature")
             .machine_result,
         ItemStatus::Fail,
-        "'nonsmoker' must not trigger 'smoke'"
+        "'nonsmoker' / 'Do you smoke?' must not trigger fire_nature"
     );
 
     let mut welfare_sub = callcraft_core::session::Session::new(&welfare, "test", started_at());
     welfare_sub.add_utterance(
         callcraft_core::session::Speaker::Trainee,
-        "Has the meeting begun? When did you call?".to_string(),
+        "Has the meeting begun? When did you call? I will repeat the number one last time."
+            .to_string(),
         0,
         Vec::new(),
     );

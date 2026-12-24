@@ -359,13 +359,20 @@
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
+  function phraseToBoundaryPattern(phrase) {
+    const escaped = escapeRegexLiteral(phrase);
+    const startWord = /^[A-Za-z0-9_]/.test(phrase);
+    const endWord = /[A-Za-z0-9_]$/.test(phrase);
+    return `${startWord ? "\\b" : ""}${escaped}${endWord ? "\\b" : ""}`;
+  }
+
   function phrasesToRegex(raw) {
     const phrases = String(raw || "")
       .split(/[,\n]/)
       .map((entry) => entry.trim())
       .filter(Boolean);
     if (!phrases.length) return "";
-    return `(?i)\\b(${phrases.map(escapeRegexLiteral).join("|")})\\b`;
+    return `(?i)(?:${phrases.map(phraseToBoundaryPattern).join("|")})`;
   }
 
   // Only classify a regex as a plain phrase list when it parses into literal
@@ -373,32 +380,52 @@
   function regexToPhrases(pattern) {
     if (!pattern) return [];
     const text = String(pattern);
-    if (!text.startsWith("(?i)\\b(") || !text.endsWith(")\\b")) return null;
-    const inner = text.slice(7, -3);
+    if (!text.startsWith("(?i)(?:") || !text.endsWith(")")) return null;
+    const inner = text.slice(7, -1);
     if (!inner) return null;
 
-    const phrases = [];
-    let current = "";
+    const rawBranches = [];
+    let branch = "";
     for (let i = 0; i < inner.length; i += 1) {
       const ch = inner[i];
       if (ch === "\\") {
         if (i + 1 >= inner.length) return null;
-        const next = inner[i + 1];
-        if (!/[.*+?^${}()|[\]\\]/.test(next)) return null;
-        current += next;
+        branch += ch + inner[i + 1];
         i += 1;
       } else if (ch === "|") {
-        if (!current) return null;
-        phrases.push(current);
-        current = "";
-      } else if (/[.*+?^${}()[\],]/.test(ch)) {
-        return null;
+        if (!branch) return null;
+        rawBranches.push(branch);
+        branch = "";
       } else {
-        current += ch;
+        branch += ch;
       }
     }
-    if (!current) return null;
-    phrases.push(current);
+    if (!branch) return null;
+    rawBranches.push(branch);
+
+    const phrases = [];
+    for (let part of rawBranches) {
+      if (part.startsWith("\\b")) part = part.slice(2);
+      if (part.endsWith("\\b")) part = part.slice(0, -2);
+      if (!part) return null;
+      let literal = "";
+      for (let i = 0; i < part.length; i += 1) {
+        const ch = part[i];
+        if (ch === "\\") {
+          if (i + 1 >= part.length) return null;
+          const next = part[i + 1];
+          if (!/[.*+?^${}()|[\]\\]/.test(next)) return null;
+          literal += next;
+          i += 1;
+        } else if (/[.*+?^${}()[\],]/.test(ch)) {
+          return null;
+        } else {
+          literal += ch;
+        }
+      }
+      if (!literal) return null;
+      phrases.push(literal);
+    }
 
     if (phrasesToRegex(phrases.join("\n")) !== text) return null;
     return phrases;

@@ -221,6 +221,15 @@ safety:
         "zero-width regex \\b must fail validation"
     );
 
+    let zero_width_alt = empty_regex.replace(
+        "transcript_regex: \"\"",
+        "transcript_regex: \"(?i)\\\\b(hello|)\"",
+    );
+    assert!(
+        validate_yaml(&zero_width_alt, false).is_err(),
+        "zero-width alternative (?i)\\b(hello|) must fail validation"
+    );
+
     let multi_kind_anchor = r#"
 format: callcraft-scenario/v0.1
 id: multi-kind-anchor-001

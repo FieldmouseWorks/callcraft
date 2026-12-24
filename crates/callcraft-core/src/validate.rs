@@ -185,17 +185,10 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
                             "rubric item '{}': invalid transcript_regex: {err}",
                             item.id
                         )),
-                        Ok(regex)
-                            if regex.is_match("")
-                                || regex
-                                    .find("hello")
-                                    .is_some_and(|matched| matched.as_str().is_empty()) =>
-                        {
-                            problems.push(format!(
-                                "rubric item '{}': transcript_regex must not match empty or zero-width text",
-                                item.id
-                            ))
-                        }
+                        Ok(regex) if matches_zero_width(&regex) => problems.push(format!(
+                            "rubric item '{}': transcript_regex must not match empty or zero-width text",
+                            item.id
+                        )),
                         Ok(_) => {}
                     }
                 }
@@ -236,6 +229,21 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
     }
 
     problems
+}
+
+fn matches_zero_width(regex: &Regex) -> bool {
+    if regex.is_match("") {
+        return true;
+    }
+    for probe in ["a", " a ", "hello world", "123", "!"] {
+        if regex
+            .find_iter(probe)
+            .any(|matched| matched.as_str().is_empty())
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn content_policy(scenario: &Scenario) -> Vec<String> {
