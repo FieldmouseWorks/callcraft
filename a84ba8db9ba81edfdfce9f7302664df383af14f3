@@ -1,0 +1,79 @@
+{
+  "conary": "note v1",
+  "change": "4510t9v38n9mkr5p4ydnr71atb",
+  "repo": {
+    "owner": "FieldmouseWorks",
+    "name": "callcraft"
+  },
+  "pr": 62,
+  "url": "https://github.com/FieldmouseWorks/callcraft/pull/62",
+  "summary": "ci: add tagged release workflow and issue templates",
+  "task": "fieldmouseworks/callcraft#24",
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "39284104f1d8034c5d69ec2d43bc0f9d18757c6006e4135619434bccb881261a",
+    "before": "21b8b36ce60a6d41345cc8ee23dd03871e3149d0",
+    "after": "a84ba8db9ba81edfdfce9f7302664df383af14f3",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798084541000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763685/job/159168389698"
+    },
+    {
+      "kind": "ci",
+      "check": "linux",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763685/job/159168389579"
+    },
+    {
+      "kind": "ci",
+      "check": "windows",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763685/job/159168389303"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763238/job/159168387151"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#62)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763238"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#62)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763238"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#62)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763238"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#62)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/51503763238"
+    }
+  ]
+}
