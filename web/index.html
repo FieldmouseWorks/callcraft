@@ -74,6 +74,18 @@
             <div id="import-review" class="import-review" aria-live="polite" hidden></div>
           </section>
 
+          <section class="sheet records-sheet" aria-labelledby="records-heading">
+            <div class="sheet-head">
+              <div>
+                <p class="sheet-label">History</p>
+                <h3 id="records-heading">Saved sessions</h3>
+              </div>
+              <span id="records-meta" class="meta"></span>
+            </div>
+            <p id="pilot-metrics" class="pilot-metrics meta" hidden></p>
+            <div id="records-list" class="scenario-library" aria-live="polite"></div>
+          </section>
+
           <div class="brief-layout">
             <section class="sheet source-sheet">
               <div class="sheet-head">
@@ -107,6 +119,10 @@
                     <div><dt>Duration</dt><dd id="brief-duration">—</dd></div>
                   </dl>
                 </div>
+                <label class="field trainee-field">
+                  <span class="field-label">Trainee label / pseudonym (optional)</span>
+                  <input id="trainee-label" class="input" type="text" maxlength="80" placeholder="e.g. Trainee A">
+                </label>
                 <button id="start" class="primary wide" type="button" disabled>Start session</button>
                 <p class="meta">Scoring is checklist-based. The tool is a practice aid, not a certification.</p>
               </section>
@@ -318,6 +334,7 @@
             <h2 id="session-title">Session</h2>
           </div>
           <div class="session-bar-right">
+            <button id="toggle-observer" class="ghost" type="button" aria-pressed="false">Hide observer marks</button>
             <span id="session-meta" class="meta" role="status" aria-live="polite">In progress</span>
             <span id="session-approval" class="approval-tag">—</span>
             <span class="practice-tag">Practice</span>
@@ -334,7 +351,7 @@
               </div>
             </section>
 
-            <section class="sheet events-sheet">
+            <section id="events-sheet" class="sheet events-sheet">
               <div class="sheet-head">
                 <div>
                   <p class="sheet-label">Events</p>
@@ -424,6 +441,7 @@
 
   <script src="/app.js"></script>
   <script src="/library.js"></script>
+  <script src="/records.js"></script>
   <script src="/author.js"></script>
   <script src="/settings.js"></script>
 </body>

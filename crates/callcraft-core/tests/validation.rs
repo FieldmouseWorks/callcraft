@@ -124,6 +124,162 @@ safety:
         validate_yaml(empty_any_of, false).is_err(),
         "anchors: {{ any_of: [] }} must fail validation"
     );
+
+    let empty_regex = r#"
+format: callcraft-scenario/v0.1
+id: empty-regex-001
+title: Empty Regex Anchor
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: ""
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(empty_regex, false).is_err(),
+        "empty transcript_regex must fail validation"
+    );
+
+    let blank_regex = empty_regex.replace("transcript_regex: \"\"", "transcript_regex: \"   \"");
+    assert!(
+        validate_yaml(&blank_regex, false).is_err(),
+        "whitespace-only transcript_regex must fail validation"
+    );
+
+    let empty_event = empty_regex.replace("transcript_regex: \"\"", "event: \"\"");
+    assert!(
+        validate_yaml(&empty_event, false).is_err(),
+        "empty event anchor must fail validation"
+    );
+
+    let matches_empty_alt = empty_regex.replace(
+        "transcript_regex: \"\"",
+        "transcript_regex: \"(?i)(address|)\"",
+    );
+    assert!(
+        validate_yaml(&matches_empty_alt, false).is_err(),
+        "regex matching empty text (?i)(address|) must fail validation"
+    );
+
+    let matches_empty_group =
+        empty_regex.replace("transcript_regex: \"\"", "transcript_regex: \"(?i)()\"");
+    assert!(
+        validate_yaml(&matches_empty_group, false).is_err(),
+        "regex matching empty text (?i)() must fail validation"
+    );
+
+    let mixed_groups = r#"
+format: callcraft-scenario/v0.1
+id: mixed-groups-001
+title: Mixed Anchor Groups
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: "(?i)address"
+        all_of:
+          - event: priority_marked
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(mixed_groups, false).is_err(),
+        "mixing any_of and all_of must fail validation"
+    );
+
+    let zero_width = empty_regex.replace("transcript_regex: \"\"", "transcript_regex: \"\\\\b\"");
+    assert!(
+        validate_yaml(&zero_width, false).is_err(),
+        "zero-width regex \\b must fail validation"
+    );
+
+    let zero_width_alt = empty_regex.replace(
+        "transcript_regex: \"\"",
+        "transcript_regex: \"(?i)\\\\b(hello|)\"",
+    );
+    assert!(
+        validate_yaml(&zero_width_alt, false).is_err(),
+        "zero-width alternative (?i)\\b(hello|) must fail validation"
+    );
+
+    let zero_width_underscore = empty_regex.replace(
+        "transcript_regex: \"\"",
+        "transcript_regex: \"\\\\b([a-z0-9]+|)\"",
+    );
+    assert!(
+        validate_yaml(&zero_width_underscore, false).is_err(),
+        "zero-width alternative \\b([a-z0-9]+|) must fail validation"
+    );
+
+    for assertion in ["\\\\<", "\\\\>", "\\\\b{start}", "\\\\b{end-half}"] {
+        let candidate = empty_regex.replace(
+            "transcript_regex: \"\"",
+            &format!("transcript_regex: \"{assertion}\""),
+        );
+        assert!(
+            validate_yaml(&candidate, false).is_err(),
+            "standalone assertion {assertion} must fail validation"
+        );
+    }
+
+    let multi_kind_anchor = r#"
+format: callcraft-scenario/v0.1
+id: multi-kind-anchor-001
+title: Multi Kind Anchor
+version: 1.0.0
+license: CC-BY-4.0
+language: en-US
+persona:
+  display_name: Sam
+facts:
+  - id: address
+    value: "1234 Example Lane"
+    disclosure: on_question
+    triggers: [address]
+rubric:
+  items:
+    - id: address_asked
+      description: Asks for the address
+      critical: true
+      anchors:
+        any_of:
+          - transcript_regex: "(?i)hello"
+            event: priority_marked
+safety:
+  disclaimer: "Training simulation."
+"#;
+    assert!(
+        validate_yaml(multi_kind_anchor, false).is_err(),
+        "anchor combining transcript_regex and event must fail validation"
+    );
 }
 
 #[test]

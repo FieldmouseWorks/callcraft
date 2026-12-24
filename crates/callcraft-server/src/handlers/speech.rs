@@ -12,7 +12,10 @@ use base64::Engine;
 
 use crate::AppState;
 use crate::auth::{TokenQuery, auth_guard, error_response};
-use crate::handlers::sessions::{produce_turn, record_latency};
+use crate::cost;
+use crate::handlers::sessions::{
+    produce_turn_locked, record_latency, record_stt_cost, record_tts_cost, session_turn_lock,
+};
 use crate::providers;
 use crate::speech;
 
@@ -74,6 +77,12 @@ pub(crate) async fn voice_turn(
         );
     }
 
+    let turn_lock = match session_turn_lock(&state, &id) {
+        Ok(lock) => lock,
+        Err(response) => return *response,
+    };
+    let _turn_guard = turn_lock.lock().await;
+
     {
         let sessions = state.sessions.lock().expect("sessions lock");
         let Some(stored) = sessions.get(&id) else {
@@ -84,11 +93,19 @@ pub(crate) async fn voice_turn(
         }
     }
 
+    let roundtrip_started = Instant::now();
     let stt_started = Instant::now();
     let stt_result = speech::transcribe(&state.http, &stt_config, &mime, &body).await;
     record_latency(&state, &id, "stt", stt_started.elapsed().as_millis() as u64);
     let transcript = match stt_result {
-        Ok(text) => text,
+        Ok(text) => {
+            record_stt_cost(
+                &state,
+                &id,
+                cost::estimate_stt_cost_usd(&stt_config, body.len()),
+            );
+            text
+        }
         Err(error) => return error_response(StatusCode::BAD_GATEWAY, error.message()),
     };
     let transcript = transcript.trim().to_string();
@@ -97,7 +114,7 @@ pub(crate) async fn voice_turn(
     }
 
     let turn_started = Instant::now();
-    let outcome = match produce_turn(&state, &id, &transcript).await {
+    let outcome = match produce_turn_locked(&state, &id, &transcript).await {
         Ok(outcome) => outcome,
         Err(response) => return *response,
     };
@@ -123,6 +140,11 @@ pub(crate) async fn voice_turn(
         record_latency(&state, &id, "tts", tts_started.elapsed().as_millis() as u64);
         match tts_result {
             Ok((audio, audio_mime)) => {
+                record_tts_cost(
+                    &state,
+                    &id,
+                    cost::estimate_tts_cost_usd(&tts_config, &outcome.caller),
+                );
                 payload["audio_base64"] =
                     json!(base64::engine::general_purpose::STANDARD.encode(audio));
                 payload["audio_mime"] = json!(audio_mime);
@@ -132,6 +154,13 @@ pub(crate) async fn voice_turn(
             }
         }
     }
+
+    record_latency(
+        &state,
+        &id,
+        "voice_roundtrip",
+        roundtrip_started.elapsed().as_millis() as u64,
+    );
 
     Json(payload).into_response()
 }

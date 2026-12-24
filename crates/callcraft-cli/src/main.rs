@@ -259,7 +259,8 @@ fn interactive_session(scenario: &Scenario) -> Result<Session> {
         if let Some(event) = line.strip_prefix("/event ") {
             let event = event.trim();
             if !event.is_empty() {
-                session.add_event(event.to_string());
+                let t_ms = start.elapsed().as_millis() as u64;
+                session.add_event_at(event.to_string(), t_ms);
                 engine.note_event(event);
                 println!("[event recorded: {event}]");
             }

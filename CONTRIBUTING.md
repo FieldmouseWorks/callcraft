@@ -50,7 +50,9 @@ To run the local Logbook UI while editing `web/` or `crates/callcraft-server`:
 cargo run -p callcraft-cli -- serve
 ```
 
-Open the printed loopback URL (which includes the per-launch token).
+Open the printed loopback URL (which includes the per-launch token). Note that
+`web/` assets are embedded into `callcraft-server` at compile time via
+`include_str!`, so restart `callcraft serve` after editing files in `web/`.
 
 ### Full workspace including the Tauri desktop shell (`callcraft-app`)
 
@@ -62,13 +64,18 @@ sudo apt-get install -y --no-install-recommends \
   pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libglib2.0-dev libssl-dev
 ```
 
-Then run the exact CI suite:
+Then run the Rust workspace checks locally:
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
+
+CI (`.github/workflows/ci.yml` and `.github/workflows/house.yml`) additionally
+runs `cargo audit`, `cargo deny check`, the Windows release build of
+`callcraft-app`, and the house rules checks (PR title format and 1,000
+non-test-line file cap).
 
 ## Ways to contribute
 

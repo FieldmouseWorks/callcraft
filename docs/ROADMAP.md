@@ -19,20 +19,21 @@ default.
 
 ## Now
 
-### Pilot instrument — next
+### Pilot instrument — ready for partner run
 
-The advisor review on 2026-11-16 moved this ahead of library discovery and
-further content features. The pilot gate is unproven; instrument it before
-building more.
+The advisor review on 2026-11-16 moved pilot instrumentation ahead of library
+discovery and further content features. The core instrumentation is now built;
+what remains is running the 30-day pilot and capturing stopwatch authoring notes.
 
-- [ ] Human override capture for checklist items, stored with the report.
-- [ ] Blind human grading mode and machine-vs-human agreement calculation.
-- [ ] Real provider cost accounting instead of hardcoded `$0.00`.
-- [ ] Live stage-latency measurement in reports.
-- [ ] Persisted local session records with a trainee label or pseudonym.
-- [ ] Event evidence timestamps and a hideable observer margin, so event items
-  are not self-attested on the trainee screen.
-- [ ] A trainer-safe phrase-list anchor editor; raw regex moves to an advanced
+- [x] Human override capture for checklist items, stored with the report.
+- [x] Blind human grading mode and machine-vs-human agreement calculation.
+- [x] Real provider cost accounting instead of hardcoded `$0.00`.
+- [x] Live stage-latency measurement in reports.
+- [x] Persisted local session records with a trainee label or pseudonym.
+- [x] Event evidence timestamps and a single-screen hideable observer margin
+  (a trainer-only two-window observer split remains tracked as a follow-up to
+  prevent trainee self-attestation on shared screens).
+- [x] A trainer-safe phrase-list anchor editor; raw regex moves to an advanced
   path.
 - [ ] Authoring stopwatch notes in the pilot log.
 
@@ -127,6 +128,22 @@ extraction, library search/tags, CSV, geography picker, or client polish.
   real keyring initialization state in `GET /api/providers` (`#50`).
 - Removed unused workspace dependencies from `Cargo.toml` and reconciled stale
   CI/pack docs (`docs/DEPENDENCY-POLICY.md`, `docs/PACKS.md`).
+
+### Pilot instrument
+
+- Human override capture (`apply_override`, `POST /api/records/{id}/override`),
+  stored with the report without overwriting deterministic `machine_result`.
+- Blind human grading mode (`compute_agreement`, `POST /api/records/{id}/blind-grade`)
+  and aggregate pilot agreement metrics (`GET /api/records`) hiding machine
+  scores until human grades are submitted.
+- Persisted local session records under OS local-data (`sessions/`, no audio)
+  with optional trainee label/pseudonym and Saved sessions list in Prepare.
+- Provider cost estimation (`cost.rs`) for remote LLM/STT/TTS providers plus
+  live `caller_llm`, `stt`, `turn`, and `tts` stage latencies in reports.
+- Timestamped event evidence (`event_records`) linking Debrief chips to log
+  rows, a single-screen hideable observer margin in live sessions, and
+  trainer-safe phrase-list anchor editing in Author (with raw regex under
+  Advanced regex).
 
 ## Next
 

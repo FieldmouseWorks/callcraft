@@ -6,6 +6,7 @@
 
 pub mod caller;
 pub mod eventlog;
+pub mod grading;
 pub mod pack;
 pub mod report;
 pub mod scenario;
@@ -15,12 +16,16 @@ pub mod validate;
 
 pub use caller::{CallerEngine, CallerTurn};
 pub use eventlog::{replay, to_jsonl};
+pub use grading::{
+    AgreementSummary, BlindGrade, BlindItemGrade, HumanOverride, ItemDisagreement, apply_override,
+    compute_agreement,
+};
 pub use pack::{PackManifest, safe_id};
-pub use report::Report;
+pub use report::{Cost, Report, RunContext};
 pub use scenario::{FORMAT_ID, FORMAT_VERSION, Scenario};
 pub use scoring::{Evaluation, ItemResult, ItemStatus, evaluate};
 pub use session::{
-    Script, ScriptTurn, Session, SessionError, SessionItem, Speaker, Utterance, parse_script,
-    run_scripted,
+    RecordedEvent, Script, ScriptTurn, Session, SessionError, SessionItem, Speaker, Utterance,
+    parse_script, run_scripted,
 };
 pub use validate::{Validated, ValidationError, render_yaml, validate_value, validate_yaml};

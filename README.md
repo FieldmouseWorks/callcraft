@@ -84,6 +84,14 @@ The same server powers `callcraft serve` in a browser.
 5. **End call & score** — get the checklist result, evidence, critical failures,
    drift count, and a downloadable JSON report.
 
+Finished sessions are automatically saved locally as JSON reports (transcript,
+rubric scoring, overrides, and blind grades — never audio) under the OS
+local-data directory (`sessions/`, beside `packs/`, overridable via
+`CALLCRAFT_SESSIONS_DIR`). From Prepare's **Saved sessions** list you can open
+past debriefs, run **Blind grading** (which hides machine results until human
+grades are submitted and computes machine-vs-human agreement), apply
+evidence-backed human overrides, or delete local records.
+
 The Tauri shell serves the same UI in a native window. No Node, no build step.
 The client follows the Logbook design: a paper-light Prepare brief, a ruled Run
 log with observer marks, and a Debrief that links rubric evidence back to the

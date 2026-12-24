@@ -4,6 +4,10 @@ use sha2::{Digest, Sha256};
 use crate::scenario::{FORMAT_VERSION, Scenario};
 use crate::session::{Session, SessionItem, Speaker};
 
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Record {
@@ -24,10 +28,23 @@ enum Record {
     },
     Event {
         name: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        t_ms: u64,
     },
     Latency {
         stage: String,
         ms: u64,
+    },
+    Cost {
+        stt_usd: f64,
+        llm_usd: f64,
+        tts_usd: f64,
+        #[serde(default)]
+        unpriced_usage: bool,
+    },
+    Counters {
+        drift_rejections: u32,
+        adapter_failures: u32,
     },
     End,
 }
@@ -69,13 +86,37 @@ pub fn to_jsonl(session: &Session, scenario: &Scenario) -> String {
                 t_ms: utterance.t_ms,
                 fact_ids: utterance.fact_ids.clone(),
             },
-            SessionItem::Event { name } => Record::Event { name: name.clone() },
+            SessionItem::Event { name, t_ms } => Record::Event {
+                name: name.clone(),
+                t_ms: *t_ms,
+            },
             SessionItem::Latency(latency) => Record::Latency {
                 stage: latency.stage.clone(),
                 ms: latency.ms,
             },
         };
         lines.push(serde_json::to_string(&record).expect("record serializes"));
+    }
+
+    if session.cost.is_nonzero() {
+        lines.push(
+            serde_json::to_string(&Record::Cost {
+                stt_usd: session.cost.stt_usd,
+                llm_usd: session.cost.llm_usd,
+                tts_usd: session.cost.tts_usd,
+                unpriced_usage: session.cost.unpriced_usage,
+            })
+            .expect("cost serializes"),
+        );
+    }
+    if session.drift_rejections > 0 || session.adapter_failures > 0 {
+        lines.push(
+            serde_json::to_string(&Record::Counters {
+                drift_rejections: session.drift_rejections,
+                adapter_failures: session.adapter_failures,
+            })
+            .expect("counters serialize"),
+        );
     }
 
     lines.push(serde_json::to_string(&Record::End).expect("end serializes"));
@@ -138,13 +179,35 @@ pub fn replay(jsonl: &str) -> Result<Session, EventLogError> {
                     fact_ids,
                 });
             }
-            Record::Event { name } => {
+            Record::Event { name, t_ms } => {
                 let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
-                session.add_event(name);
+                session.add_event_at(name, t_ms);
             }
             Record::Latency { stage, ms } => {
                 let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
                 session.add_latency(stage, ms);
+            }
+            Record::Cost {
+                stt_usd,
+                llm_usd,
+                tts_usd,
+                unpriced_usage,
+            } => {
+                let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
+                session.cost.add_stt(stt_usd);
+                session.cost.add_llm(llm_usd);
+                session.cost.add_tts(tts_usd);
+                if unpriced_usage {
+                    session.cost.mark_unpriced();
+                }
+            }
+            Record::Counters {
+                drift_rejections,
+                adapter_failures,
+            } => {
+                let session = session.as_mut().ok_or(EventLogError::RecordBeforeHeader)?;
+                session.drift_rejections = drift_rejections;
+                session.adapter_failures = adapter_failures;
             }
             Record::End => saw_end = true,
         }

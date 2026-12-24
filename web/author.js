@@ -322,7 +322,7 @@
 
     const add = el("button", { class: "secondary", type: "button", text: "Add anchor" });
     add.addEventListener("click", () => {
-      item.anchors[container.dataset.group].push({ event: "" });
+      item.anchors[container.dataset.group].push({ transcript_regex: "" });
       renderAnchors(item, container);
       scheduleValidate();
     });
@@ -331,8 +331,14 @@
       el("div", { class: "anchor-head" }, [
         el("span", { class: "field-label", text: "Anchor group" }),
         selectInput(["any_of", "all_of"], group, (value) => {
+          const previous = container.dataset.group;
+          if (previous && previous !== value) {
+            item.anchors[value] = [...(item.anchors[value] || []), ...(item.anchors[previous] || [])];
+            item.anchors[previous] = [];
+          }
           container.dataset.group = value;
           renderAnchors(item, container);
+          scheduleValidate();
         }),
         add,
       ])
@@ -349,34 +355,154 @@
     );
   }
 
+  function escapeRegexLiteral(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function phraseToBoundaryPattern(phrase) {
+    const escaped = escapeRegexLiteral(phrase);
+    // Match Rust regex's Unicode \w definition (including combining marks).
+    const startWord =
+      /^[\p{Alphabetic}\p{Mark}\p{Decimal_Number}\p{Connector_Punctuation}\p{Join_Control}]/u.test(
+        phrase
+      );
+    const endWord =
+      /[\p{Alphabetic}\p{Mark}\p{Decimal_Number}\p{Connector_Punctuation}\p{Join_Control}]$/u.test(
+        phrase
+      );
+    return `${startWord ? "\\b" : ""}${escaped}${endWord ? "\\b" : ""}`;
+  }
+
+  function phrasesToRegex(raw) {
+    const phrases = String(raw || "")
+      .split(/[,\n]/)
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    if (!phrases.length) return "";
+    return `(?i)(?:${phrases.map(phraseToBoundaryPattern).join("|")})`;
+  }
+
+  // Only classify a regex as a plain phrase list when it parses into literal
+  // phrases whose recompilation produces the exact original pattern.
+  function regexToPhrases(pattern) {
+    if (!pattern) return [];
+    const text = String(pattern);
+    if (!text.startsWith("(?i)(?:") || !text.endsWith(")")) return null;
+    const inner = text.slice(7, -1);
+    if (!inner) return null;
+
+    const rawBranches = [];
+    let branch = "";
+    for (let i = 0; i < inner.length; i += 1) {
+      const ch = inner[i];
+      if (ch === "\\") {
+        if (i + 1 >= inner.length) return null;
+        branch += ch + inner[i + 1];
+        i += 1;
+      } else if (ch === "|") {
+        if (!branch) return null;
+        rawBranches.push(branch);
+        branch = "";
+      } else {
+        branch += ch;
+      }
+    }
+    if (!branch) return null;
+    rawBranches.push(branch);
+
+    const phrases = [];
+    for (let part of rawBranches) {
+      if (part.startsWith("\\b")) part = part.slice(2);
+      if (part.endsWith("\\b")) part = part.slice(0, -2);
+      if (!part) return null;
+      let literal = "";
+      for (let i = 0; i < part.length; i += 1) {
+        const ch = part[i];
+        if (ch === "\\") {
+          if (i + 1 >= part.length) return null;
+          const next = part[i + 1];
+          if (!/[.*+?^${}()|[\]\\]/.test(next)) return null;
+          literal += next;
+          i += 1;
+        } else if (/[.*+?^${}()[\],]/.test(ch)) {
+          return null;
+        } else {
+          literal += ch;
+        }
+      }
+      if (!literal) return null;
+      phrases.push(literal);
+    }
+
+    if (phrasesToRegex(phrases.join("\n")) !== text) return null;
+    return phrases;
+  }
+
   function anchorRow(anchor, index, item, container, group) {
     let type = "event";
-    if (anchor.transcript_regex !== undefined) type = "transcript_regex";
-    else if (anchor.utterance_pair !== undefined) type = "utterance_pair";
+    if (anchor.utterance_pair !== undefined) {
+      type = "utterance_pair";
+    } else if (anchor.transcript_regex !== undefined) {
+      const simplePhrases = regexToPhrases(anchor.transcript_regex);
+      type =
+        anchor._mode === "transcript_regex" || (anchor.transcript_regex && simplePhrases === null)
+          ? "transcript_regex"
+          : "phrases";
+    }
 
-    const typeSelect = selectInput(
-      ["transcript_regex", "utterance_pair", "event"],
-      type,
-      (value) => {
-        delete anchor.transcript_regex;
-        delete anchor.utterance_pair;
-        delete anchor.event;
-        if (value === "transcript_regex") anchor.transcript_regex = "";
-        else if (value === "utterance_pair") anchor.utterance_pair = ["", ""];
-        else anchor.event = "";
-        renderAnchors(item, container);
-        scheduleValidate();
-      }
+    const modeOptions = [
+      ["phrases", "Phrases (plain words)"],
+      ["event", "Observer event"],
+      ["utterance_pair", "Caller/trainee confirm pair"],
+      ["transcript_regex", "Advanced regex"],
+    ];
+    const typeSelect = el(
+      "select",
+      { class: "input" },
+      modeOptions.map(([value, label]) => {
+        const option = el("option", { value, text: label });
+        if (value === type) option.selected = true;
+        return option;
+      })
     );
+    typeSelect.addEventListener("change", () => {
+      const value = typeSelect.value;
+      delete anchor.transcript_regex;
+      delete anchor.utterance_pair;
+      delete anchor.event;
+      delete anchor._mode;
+      if (value === "phrases") {
+        anchor.transcript_regex = "";
+      } else if (value === "transcript_regex") {
+        anchor.transcript_regex = "";
+        anchor._mode = "transcript_regex";
+      } else if (value === "utterance_pair") {
+        anchor.utterance_pair = ["caller_", "trainee_"];
+      } else {
+        anchor.event = "";
+      }
+      renderAnchors(item, container);
+      scheduleValidate();
+    });
 
     let valueNode;
     if (type === "utterance_pair") {
       const pair = Array.isArray(anchor.utterance_pair) ? anchor.utterance_pair : ["", ""];
       anchor.utterance_pair = pair;
       valueNode = el("div", { class: "pair" }, [
-        textInput(pair[0] || "", (value) => { pair[0] = value; scheduleValidate(); }, "caller_fact_id"),
-        textInput(pair[1] || "", (value) => { pair[1] = value; scheduleValidate(); }, "trainee_repeat"),
+        textInput(pair[0] || "", (value) => { pair[0] = value; scheduleValidate(); }, "caller_address"),
+        textInput(pair[1] || "", (value) => { pair[1] = value; scheduleValidate(); }, "trainee_address_repeat"),
       ]);
+    } else if (type === "phrases") {
+      const initial = (regexToPhrases(anchor.transcript_regex) || []).join(", ");
+      valueNode = textInput(
+        initial,
+        (value) => {
+          anchor.transcript_regex = phrasesToRegex(value);
+          scheduleValidate();
+        },
+        "breathing, short of breath, catch your breath"
+      );
     } else {
       const key = type;
       valueNode = textInput(
@@ -408,11 +534,15 @@
     const copy = JSON.parse(JSON.stringify(source));
     for (const item of copy.rubric?.items || []) {
       if (!item.anchors) continue;
-      if (Array.isArray(item.anchors.any_of) && item.anchors.any_of.length === 0) {
-        delete item.anchors.any_of;
-      }
-      if (Array.isArray(item.anchors.all_of) && item.anchors.all_of.length === 0) {
-        delete item.anchors.all_of;
+      for (const listKey of ["any_of", "all_of"]) {
+        if (Array.isArray(item.anchors[listKey])) {
+          for (const anchor of item.anchors[listKey]) {
+            delete anchor._mode;
+          }
+          if (item.anchors[listKey].length === 0) {
+            delete item.anchors[listKey];
+          }
+        }
       }
     }
     return copy;

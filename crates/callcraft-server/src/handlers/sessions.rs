@@ -19,6 +19,7 @@ use callcraft_core::validate::Validated;
 use callcraft_core::{CallerEngine, report::Report};
 
 use crate::caller_llm;
+use crate::cost;
 
 use crate::auth::{TokenQuery, auth_guard, error_response};
 use crate::util::now_iso;
@@ -95,7 +96,20 @@ fn prune(sessions: &mut HashMap<String, StoredSession>) {
 struct StartRequest {
     #[serde(default)]
     pack_id: Option<String>,
-    scenario_id: String,
+    #[serde(default)]
+    scenario_id: Option<String>,
+    #[serde(default)]
+    yaml: Option<String>,
+    #[serde(default)]
+    trainee_label: Option<String>,
+}
+
+fn sanitize_trainee_label(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(80).collect())
 }
 
 pub(crate) async fn create_session(
@@ -123,29 +137,49 @@ pub(crate) async fn create_session(
                 );
             }
         };
-        let pack_id = request
-            .pack_id
-            .unwrap_or_else(|| state.packs.default_pack_id());
-        match state
-            .packs
-            .open_with_metadata(&pack_id, &request.scenario_id)
-        {
-            Ok(opened) => {
-                if opened.approval != "approved" {
-                    return error_response(
-                        StatusCode::BAD_REQUEST,
-                        "scenario is not approved; open it and use Test drive for an unapproved run",
-                    );
+        let header_trainee = headers
+            .get("x-callcraft-trainee")
+            .and_then(|value| value.to_str().ok());
+        let trainee_label =
+            sanitize_trainee_label(request.trainee_label.as_deref().or(header_trainee));
+
+        if let Some(yaml) = request.yaml {
+            let validated = match callcraft_core::validate_yaml(&yaml, false) {
+                Ok(validated) => validated,
+                Err(error) => return error_response(StatusCode::BAD_REQUEST, &error.to_string()),
+            };
+            let mut context = RunContext::direct(sha256_hex(yaml.as_bytes()));
+            context.trainee_label = trainee_label;
+            (validated, "yaml", context)
+        } else {
+            let Some(scenario_id) = request.scenario_id else {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "session request JSON requires either 'scenario_id' or 'yaml'",
+                );
+            };
+            let pack_id = request
+                .pack_id
+                .unwrap_or_else(|| state.packs.default_pack_id());
+            match state.packs.open_with_metadata(&pack_id, &scenario_id) {
+                Ok(opened) => {
+                    if opened.approval != "approved" {
+                        return error_response(
+                            StatusCode::BAD_REQUEST,
+                            "scenario is not approved; open it and use Test drive for an unapproved run",
+                        );
+                    }
+                    let context = RunContext {
+                        scenario_sha256: opened.scenario_sha256,
+                        pack_id: Some(pack_id),
+                        pack_version: Some(opened.pack_version),
+                        approval: opened.approval,
+                        trainee_label,
+                    };
+                    (opened.validated, "pack", context)
                 }
-                let context = RunContext {
-                    scenario_sha256: opened.scenario_sha256,
-                    pack_id: Some(pack_id),
-                    pack_version: Some(opened.pack_version),
-                    approval: opened.approval,
-                };
-                (opened.validated, "pack", context)
+                Err(error) => return error_response(StatusCode::BAD_REQUEST, &error),
             }
-            Err(error) => return error_response(StatusCode::BAD_REQUEST, &error),
         }
     } else {
         let text = match String::from_utf8(body.to_vec()) {
@@ -156,7 +190,11 @@ pub(crate) async fn create_session(
             Ok(validated) => validated,
             Err(error) => return error_response(StatusCode::BAD_REQUEST, &error.to_string()),
         };
-        let context = RunContext::direct(sha256_hex(text.as_bytes()));
+        let mut context = RunContext::direct(sha256_hex(text.as_bytes()));
+        let header_trainee = headers
+            .get("x-callcraft-trainee")
+            .and_then(|value| value.to_str().ok());
+        context.trainee_label = sanitize_trainee_label(header_trainee);
         (validated, "yaml", context)
     };
 
@@ -186,6 +224,9 @@ fn start_session(
                 engine,
                 started: Instant::now(),
                 finished: false,
+                final_report: None,
+                saved: false,
+                save_error: None,
                 caller_failures: 0,
                 caller_disabled: false,
                 turn_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -205,6 +246,7 @@ fn start_session(
         "pack_version": run_context.pack_version,
         "scenario_sha256": run_context.scenario_sha256,
         "approval": run_context.approval,
+        "trainee_label": run_context.trainee_label,
     }))
     .into_response()
 }
@@ -264,6 +306,30 @@ pub(crate) fn record_latency(state: &AppState, id: &str, stage: &str, ms: u64) {
     }
 }
 
+pub(crate) fn record_stt_cost(state: &AppState, id: &str, estimate: cost::CostEstimate) {
+    let mut sessions = state.sessions.lock().expect("sessions lock");
+    if let Some(stored) = sessions.get_mut(id) {
+        if estimate.usd > 0.0 {
+            stored.session.cost.add_stt(estimate.usd);
+        }
+        if estimate.unpriced {
+            stored.session.cost.mark_unpriced();
+        }
+    }
+}
+
+pub(crate) fn record_tts_cost(state: &AppState, id: &str, estimate: cost::CostEstimate) {
+    let mut sessions = state.sessions.lock().expect("sessions lock");
+    if let Some(stored) = sessions.get_mut(id) {
+        if estimate.usd > 0.0 {
+            stored.session.cost.add_tts(estimate.usd);
+        }
+        if estimate.unpriced {
+            stored.session.cost.mark_unpriced();
+        }
+    }
+}
+
 fn speaker_label(speaker: Speaker) -> &'static str {
     match speaker {
         Speaker::Trainee => "Trainee",
@@ -271,26 +337,26 @@ fn speaker_label(speaker: Speaker) -> &'static str {
     }
 }
 
-/// Resolve one trainee utterance, optionally through the LLM decision adapter,
-/// then apply it under a short lock. The model never writes caller text; it
-/// selects fact ids, and rendering happens here from the fact base.
-pub(crate) async fn produce_turn(
+pub(crate) fn session_turn_lock(
+    state: &AppState,
+    id: &str,
+) -> Result<Arc<tokio::sync::Mutex<()>>, Box<Response>> {
+    let sessions = state.sessions.lock().expect("sessions lock");
+    let Some(stored) = sessions.get(id) else {
+        return Err(Box::new(error_response(
+            StatusCode::NOT_FOUND,
+            "session not found",
+        )));
+    };
+    Ok(stored.turn_lock.clone())
+}
+
+/// Resolve one trainee utterance while the caller already holds `turn_lock`.
+pub(crate) async fn produce_turn_locked(
     state: &AppState,
     id: &str,
     text: &str,
 ) -> Result<TurnOutcome, Box<Response>> {
-    let turn_lock = {
-        let sessions = state.sessions.lock().expect("sessions lock");
-        let Some(stored) = sessions.get(id) else {
-            return Err(Box::new(error_response(
-                StatusCode::NOT_FOUND,
-                "session not found",
-            )));
-        };
-        stored.turn_lock.clone()
-    };
-    let _turn_guard = turn_lock.lock().await;
-
     let (scenario, transcript, events, disclosed, elapsed_s, caller_disabled) = {
         let sessions = state.sessions.lock().expect("sessions lock");
         let Some(stored) = sessions.get(id) else {
@@ -339,6 +405,11 @@ pub(crate) async fn produce_turn(
         .all(|(speaker, _)| speaker.as_str() != "Caller");
 
     let mut llm_reply: Option<(String, Vec<String>)> = None;
+    let mut llm_latency_ms: Option<u64> = None;
+    let mut llm_cost = cost::CostEstimate {
+        usd: 0.0,
+        unpriced: false,
+    };
     let mut caller_error: Option<String> = None;
     let mut decision_drift = false;
     let mut adapter_failure = false;
@@ -346,6 +417,20 @@ pub(crate) async fn produce_turn(
 
     let caller_config = state.caller.lock().expect("caller lock").clone();
     if caller_config.is_enabled() && !caller_disabled {
+        let llm_started = Instant::now();
+        // Match caller_llm's actual prompt window (last 8 transcript turns).
+        let recent_start = transcript.len().saturating_sub(8);
+        let prompt_chars: usize = scenario
+            .facts
+            .iter()
+            .map(|fact| fact.id.len() + fact.value_text().len())
+            .sum::<usize>()
+            + transcript[recent_start..]
+                .iter()
+                .map(|(speaker, line)| speaker.len() + line.len())
+                .sum::<usize>()
+            + text.len()
+            + 400;
         match caller_llm::decide(
             &state.http,
             &caller_config,
@@ -358,24 +443,33 @@ pub(crate) async fn produce_turn(
         )
         .await
         {
-            Ok(decision) => match caller_llm::render(
-                &decision,
-                &scenario,
-                &events,
-                text,
-                &disclosed,
-                elapsed_s,
-                first_caller_turn,
-            ) {
-                Ok((reply, fact_ids)) => llm_reply = Some((reply, fact_ids)),
-                Err(error) => {
-                    decision_drift = error.is_decision();
-                    adapter_failure = error.is_adapter();
-                    transport_failure = error.is_transport();
-                    caller_error = Some(error.message().to_string());
+            Ok(decision) => {
+                llm_latency_ms = Some(llm_started.elapsed().as_millis() as u64);
+                let output_chars = decision.fact_ids.iter().map(String::len).sum::<usize>() + 64;
+                llm_cost = cost::estimate_llm_cost_usd(&caller_config, prompt_chars, output_chars);
+                match caller_llm::render(
+                    &decision,
+                    &scenario,
+                    &events,
+                    text,
+                    &disclosed,
+                    elapsed_s,
+                    first_caller_turn,
+                ) {
+                    Ok((reply, fact_ids)) => llm_reply = Some((reply, fact_ids)),
+                    Err(error) => {
+                        decision_drift = error.is_decision();
+                        adapter_failure = error.is_adapter();
+                        transport_failure = error.is_transport();
+                        caller_error = Some(error.message().to_string());
+                    }
                 }
-            },
+            }
             Err(error) => {
+                llm_latency_ms = Some(llm_started.elapsed().as_millis() as u64);
+                if !error.is_transport() {
+                    llm_cost = cost::estimate_llm_cost_usd(&caller_config, prompt_chars, 64);
+                }
                 decision_drift = error.is_decision();
                 adapter_failure = error.is_adapter();
                 transport_failure = error.is_transport();
@@ -396,6 +490,15 @@ pub(crate) async fn produce_turn(
             StatusCode::CONFLICT,
             "session is finished",
         )));
+    }
+    if let Some(ms) = llm_latency_ms {
+        stored.session.add_latency("caller_llm".to_string(), ms);
+    }
+    if llm_cost.usd > 0.0 {
+        stored.session.cost.add_llm(llm_cost.usd);
+    }
+    if llm_cost.unpriced {
+        stored.session.cost.mark_unpriced();
     }
     if decision_drift {
         stored.session.drift_rejections += 1;
@@ -466,8 +569,14 @@ pub(crate) async fn turn(
         return error_response(StatusCode::BAD_REQUEST, "text is empty");
     }
 
+    let turn_lock = match session_turn_lock(&state, &id) {
+        Ok(lock) => lock,
+        Err(response) => return *response,
+    };
+    let _turn_guard = turn_lock.lock().await;
+
     let started = Instant::now();
-    let outcome = match produce_turn(&state, &id, text).await {
+    let outcome = match produce_turn_locked(&state, &id, text).await {
         Ok(outcome) => outcome,
         Err(response) => return *response,
     };
@@ -506,10 +615,18 @@ pub(crate) async fn event(
         return error_response(StatusCode::CONFLICT, "session is finished");
     }
 
-    stored.session.add_event(name.to_string());
+    let t_ms = stored.started.elapsed().as_millis() as u64;
+    stored.session.add_event_at(name.to_string(), t_ms);
     stored.engine.note_event(name);
     let events: Vec<&str> = stored.session.events().collect();
-    Json(json!({"ok": true, "events": events})).into_response()
+    let event_records: Vec<_> = stored.session.recorded_events().collect();
+    Json(json!({
+        "ok": true,
+        "t_ms": t_ms,
+        "events": events,
+        "event_records": event_records,
+    }))
+    .into_response()
 }
 
 pub(crate) async fn finish(
@@ -522,21 +639,71 @@ pub(crate) async fn finish(
         return response;
     }
 
-    let mut sessions = state.sessions.lock().expect("sessions lock");
-    let Some(stored) = sessions.get_mut(&id) else {
-        return error_response(StatusCode::NOT_FOUND, "session not found");
+    let turn_lock = match session_turn_lock(&state, &id) {
+        Ok(lock) => lock,
+        Err(response) => return *response,
+    };
+    let _turn_guard = turn_lock.lock().await;
+
+    let (report, already_finished, prior_save_error): (Report, bool, Option<String>) = {
+        let mut sessions = state.sessions.lock().expect("sessions lock");
+        let Some(stored) = sessions.get_mut(&id) else {
+            return error_response(StatusCode::NOT_FOUND, "session not found");
+        };
+
+        if stored.finished
+            && let Some(existing) = stored.final_report.clone()
+        {
+            (existing, true, stored.save_error.clone())
+        } else {
+            stored.finished = true;
+            let evaluation = callcraft_core::scoring::evaluate(&stored.scenario, &stored.session);
+            let log = callcraft_core::to_jsonl(&stored.session, &stored.scenario);
+            let built = report::build(
+                &stored.scenario,
+                &stored.session,
+                evaluation,
+                &log,
+                &stored.run_context,
+            );
+            stored.final_report = Some(built.clone());
+            (built, false, None)
+        }
     };
 
-    stored.finished = true;
-    let evaluation = callcraft_core::scoring::evaluate(&stored.scenario, &stored.session);
-    let log = callcraft_core::to_jsonl(&stored.session, &stored.scenario);
-    let report: Report = report::build(
-        &stored.scenario,
-        &stored.session,
-        evaluation,
-        &log,
-        &stored.run_context,
-    );
+    if already_finished {
+        return match state.records.load(&report.session_id) {
+            Ok(latest) => Json(json!({
+                "ok": true,
+                "report": latest,
+                "saved": true,
+                "save_error": null,
+            }))
+            .into_response(),
+            Err(load_err) => Json(json!({
+                "ok": true,
+                "report": report,
+                "saved": false,
+                "save_error": prior_save_error.unwrap_or(load_err),
+            }))
+            .into_response(),
+        };
+    }
 
-    Json(json!({"ok": true, "report": report})).into_response()
+    let save_error = state.records.save(&report).err();
+    {
+        let mut sessions = state.sessions.lock().expect("sessions lock");
+        if let Some(stored) = sessions.get_mut(&id) {
+            stored.saved = save_error.is_none();
+            stored.save_error = save_error.clone();
+        }
+    }
+
+    Json(json!({
+        "ok": true,
+        "report": report,
+        "saved": save_error.is_none(),
+        "save_error": save_error,
+    }))
+    .into_response()
 }

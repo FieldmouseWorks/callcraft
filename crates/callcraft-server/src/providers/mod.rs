@@ -303,7 +303,7 @@ pub fn ensure_safe_base_url(base_url: &str) -> Result<(), String> {
                 return Ok(());
             }
             let host = url.host_str().unwrap_or_default();
-            if is_loopback_or_private(host) {
+            if is_loopback(host) {
                 Ok(())
             } else {
                 Err("non-loopback provider endpoints must use https (set CALLCRAFT_ALLOW_INSECURE_ADAPTERS=1 to override)".to_string())
@@ -313,17 +313,26 @@ pub fn ensure_safe_base_url(base_url: &str) -> Result<(), String> {
     }
 }
 
-fn is_loopback_or_private(host: &str) -> bool {
+fn is_loopback(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }
     let host = host.trim_matches(['[', ']']);
     match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(address)) => address.is_loopback() || address.is_private(),
+        Ok(address) => address.is_loopback(),
+        Err(_) => false,
+    }
+}
+
+fn is_loopback_or_private(host: &str) -> bool {
+    if is_loopback(host) {
+        return true;
+    }
+    let host = host.trim_matches(['[', ']']);
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(address)) => address.is_private(),
         Ok(std::net::IpAddr::V6(address)) => {
-            address.is_loopback()
-                || (address.segments()[0] & 0xfe00) == 0xfc00
-                || (address.segments()[0] & 0xffc0) == 0xfe80
+            (address.segments()[0] & 0xfe00) == 0xfc00 || (address.segments()[0] & 0xffc0) == 0xfe80
         }
         Err(_) => false,
     }

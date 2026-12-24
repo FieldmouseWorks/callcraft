@@ -132,6 +132,17 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
         if !item_ids.insert(item.id.clone()) {
             problems.push(format!("duplicate rubric item id '{}'", item.id));
         }
+        if let Some(anchors) = &item.anchors {
+            let group_count = usize::from(!anchors.any_of.is_empty())
+                + usize::from(!anchors.all_of.is_empty())
+                + usize::from(anchors.direct_anchor().is_some());
+            if group_count > 1 {
+                problems.push(format!(
+                    "rubric item '{}' mixes multiple anchor groups (use only one of any_of, all_of, or a direct anchor)",
+                    item.id
+                ));
+            }
+        }
         let all_anchors = item
             .anchors
             .as_ref()
@@ -145,21 +156,48 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
             continue;
         }
         for anchor in all_anchors {
-            if anchor.transcript_regex.is_none()
-                && anchor.utterance_pair.is_none()
-                && anchor.event.is_none()
-            {
+            let anchor_kind_count = usize::from(anchor.transcript_regex.is_some())
+                + usize::from(anchor.utterance_pair.is_some())
+                + usize::from(anchor.event.is_some());
+            if anchor_kind_count == 0 {
                 problems.push(format!(
                     "rubric item '{}' contains an empty anchor",
                     item.id
                 ));
                 continue;
             }
-            if let Some(pattern) = &anchor.transcript_regex
-                && let Err(err) = Regex::new(pattern)
+            if anchor_kind_count > 1 {
+                problems.push(format!(
+                    "rubric item '{}': each anchor must specify only one of transcript_regex, utterance_pair, or event",
+                    item.id
+                ));
+                continue;
+            }
+            if let Some(pattern) = &anchor.transcript_regex {
+                if pattern.trim().is_empty() {
+                    problems.push(format!(
+                        "rubric item '{}': transcript_regex must not be empty",
+                        item.id
+                    ));
+                } else {
+                    match Regex::new(pattern) {
+                        Err(err) => problems.push(format!(
+                            "rubric item '{}': invalid transcript_regex: {err}",
+                            item.id
+                        )),
+                        Ok(regex) if matches_zero_width(pattern, &regex) => problems.push(format!(
+                            "rubric item '{}': transcript_regex must not match empty or zero-width text",
+                            item.id
+                        )),
+                        Ok(_) => {}
+                    }
+                }
+            }
+            if let Some(event_name) = &anchor.event
+                && event_name.trim().is_empty()
             {
                 problems.push(format!(
-                    "rubric item '{}': invalid transcript_regex: {err}",
+                    "rubric item '{}': event anchor name must not be empty",
                     item.id
                 ));
             }
@@ -191,6 +229,92 @@ fn semantic_errors(scenario: &Scenario) -> Vec<String> {
     }
 
     problems
+}
+
+/// Detect whether a regex can produce a zero-width match at any position.
+///
+/// Rust's `regex` engine has no lookarounds or backreferences, so any zero-width
+/// match on a non-empty string must come from a zero-width path guarded by
+/// boundary/line assertions (`\b`, `\B`, `\A`, `\z`, `^`, `$`). Relaxing those
+/// assertions outside character classes and testing `is_match("")` detects every
+/// zero-width branch structurally without relying on fixed probe strings.
+fn matches_zero_width(pattern: &str, regex: &Regex) -> bool {
+    if regex.is_match("") {
+        return true;
+    }
+    let stripped = strip_zero_width_assertions(pattern);
+    Regex::new(&stripped).is_ok_and(|relaxed| relaxed.is_match(""))
+}
+
+fn strip_zero_width_assertions(pattern: &str) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut i = 0usize;
+    let mut class_depth = 0usize;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\\' {
+            if i + 1 < chars.len() {
+                let next = chars[i + 1];
+                if class_depth == 0 && matches!(next, 'b' | 'B' | 'A' | 'z' | '<' | '>') {
+                    i += 2;
+                    // Handle Unicode boundary syntax like \b{start}, \b{end-half}.
+                    if next == 'b' && i < chars.len() && chars[i] == '{' {
+                        while i < chars.len() && chars[i] != '}' {
+                            i += 1;
+                        }
+                        if i < chars.len() {
+                            i += 1;
+                        }
+                    }
+                    out.push_str("(?:)");
+                    continue;
+                }
+                out.push(ch);
+                out.push(next);
+                i += 2;
+                continue;
+            }
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+
+        if ch == '[' {
+            class_depth += 1;
+            out.push(ch);
+            i += 1;
+            // Leading `]` or `^]` inside a character class is literal, not closing.
+            if i < chars.len() && chars[i] == '^' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == ']' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+
+        if ch == ']' && class_depth > 0 {
+            class_depth -= 1;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+
+        if class_depth == 0 && matches!(ch, '^' | '$') {
+            out.push_str("(?:)");
+            i += 1;
+            continue;
+        }
+
+        out.push(ch);
+        i += 1;
+    }
+
+    out
 }
 
 fn content_policy(scenario: &Scenario) -> Vec<String> {
