@@ -168,56 +168,6 @@ fn is_semver(version: &str) -> bool {
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn manifest() -> PackManifest {
-        PackManifest {
-            format: FORMAT_ID.to_string(),
-            id: "cedar-county".to_string(),
-            name: "Cedar County Training".to_string(),
-            version: "0.1.0".to_string(),
-            visibility: PackVisibility::Private,
-            license: "proprietary".to_string(),
-            owner: PackOwner {
-                agency: "Cedar County ECC".to_string(),
-                contact: None,
-            },
-            requires: PackRequires {
-                scenario_format: ">=0.1 <0.2".to_string(),
-            },
-            protocols: Vec::new(),
-            sources: PackSources::default(),
-            exported: None,
-        }
-    }
-
-    #[test]
-    fn manifest_round_trips() {
-        let manifest = manifest();
-        manifest.validate().expect("valid");
-        let yaml = manifest.render_yaml().expect("render");
-        let parsed = PackManifest::parse_yaml(&yaml).expect("parse");
-        assert_eq!(parsed, manifest);
-    }
-
-    #[test]
-    fn ids_must_be_safe() {
-        assert!(safe_id("cedar-county"));
-        assert!(!safe_id("../cedar"));
-        assert!(!safe_id("Cedar"));
-        assert!(!safe_id(""));
-    }
-
-    #[test]
-    fn bad_versions_are_rejected() {
-        let mut manifest = manifest();
-        manifest.version = "one".to_string();
-        assert!(manifest.validate().is_err());
-    }
-}
-
 pub const APPROVALS_FORMAT_ID: &str = "callcraft-approvals/v0.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -358,4 +308,54 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest() -> PackManifest {
+        PackManifest {
+            format: FORMAT_ID.to_string(),
+            id: "cedar-county".to_string(),
+            name: "Cedar County Training".to_string(),
+            version: "0.1.0".to_string(),
+            visibility: PackVisibility::Private,
+            license: "proprietary".to_string(),
+            owner: PackOwner {
+                agency: "Cedar County ECC".to_string(),
+                contact: None,
+            },
+            requires: PackRequires {
+                scenario_format: ">=0.1 <0.2".to_string(),
+            },
+            protocols: Vec::new(),
+            sources: PackSources::default(),
+            exported: None,
+        }
+    }
+
+    #[test]
+    fn manifest_round_trips() {
+        let manifest = manifest();
+        manifest.validate().expect("valid");
+        let yaml = manifest.render_yaml().expect("render");
+        let parsed = PackManifest::parse_yaml(&yaml).expect("parse");
+        assert_eq!(parsed, manifest);
+    }
+
+    #[test]
+    fn ids_must_be_safe() {
+        assert!(safe_id("cedar-county"));
+        assert!(!safe_id("../cedar"));
+        assert!(!safe_id("Cedar"));
+        assert!(!safe_id(""));
+    }
+
+    #[test]
+    fn bad_versions_are_rejected() {
+        let mut manifest = manifest();
+        manifest.version = "one".to_string();
+        assert!(manifest.validate().is_err());
+    }
 }
