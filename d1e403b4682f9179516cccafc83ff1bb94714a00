@@ -1,0 +1,85 @@
+{
+  "conary": "note v1",
+  "change": "06hgcnr2he3qt6k583b6ry71qj",
+  "repo": {
+    "owner": "FieldmouseWorks",
+    "name": "callcraft"
+  },
+  "pr": 70,
+  "url": "https://github.com/FieldmouseWorks/callcraft/pull/70",
+  "summary": "build: drop stale Nix editor and output rules",
+  "task": null,
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "4e0d5c484fc79357304106b67dd73fc40547f434d6eda9a0512e3e6130c7f839",
+    "before": "92eef84dd4ba1fdaf12cb274cf26730c0461784d",
+    "after": "d1e403b4682f9179516cccafc83ff1bb94714a00",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798671015000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855150152/job/163622434215"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855149534/job/163622390821"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#70)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855149534"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#70)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855149534"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#70)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855149534"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#70)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855149534"
+    },
+    {
+      "kind": "ci",
+      "check": "attest / attest",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855150152/job/163625872263"
+    },
+    {
+      "kind": "ci",
+      "check": "linux",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855150152/job/163622434508"
+    },
+    {
+      "kind": "ci",
+      "check": "windows",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/52855150152/job/163622434427"
+    }
+  ]
+}
