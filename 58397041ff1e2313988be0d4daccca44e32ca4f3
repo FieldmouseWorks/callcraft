@@ -1,0 +1,73 @@
+{
+  "conary": "note v1",
+  "change": "35fpjv5k7bnhfy9jct7k5e13wb",
+  "repo": {
+    "owner": "FieldmouseWorks",
+    "name": "callcraft"
+  },
+  "pr": 71,
+  "url": "https://github.com/FieldmouseWorks/callcraft/pull/71",
+  "summary": "ci: remove Conary attestation job",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "6863abd71fdf72bfc05ef1a6bcba4bffd711f99791c14f7cb095b48270acba79",
+    "before": "d1e403b4682f9179516cccafc83ff1bb94714a00",
+    "after": "58397041ff1e2313988be0d4daccca44e32ca4f3",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798767060000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "windows",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189893/job/164332441317"
+    },
+    {
+      "kind": "ci",
+      "check": "linux",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189893/job/164332441134"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189849/job/164332440419"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#71)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189849"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#71)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189849"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#71)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189849"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#71)",
+      "result": "pass",
+      "source": "https://github.com/FieldmouseWorks/callcraft/actions/runs/53069189849"
+    }
+  ]
+}
